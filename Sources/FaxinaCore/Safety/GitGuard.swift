@@ -264,9 +264,7 @@ public struct GitGuard: Sendable {
 
     /// Runs git without a shell, hooks, fsmonitor, locks, network or prompts.
     private func git(_ arguments: [String], in directory: String) throws -> Output {
-        let process = Process()
-        process.executableURL = executableURL
-        process.arguments = [
+        let allArguments = [
             "--no-pager", "--no-optional-locks",
             "-c", "core.fsmonitor=false",
             "-c", "core.hooksPath=/dev/null",
@@ -281,55 +279,18 @@ public struct GitGuard: Sendable {
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GIT_NO_LAZY_FETCH"] = "1"
         environment["LC_ALL"] = "C"
-        process.environment = environment
 
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        process.standardError = errors
-        defer {
-            try? output.fileHandleForReading.close()
-            try? errors.fileHandleForReading.close()
-        }
-        try process.run()
-        try? output.fileHandleForWriting.close()
-        try? errors.fileHandleForWriting.close()
-
-        // Both pipes are drained together so that neither can fill up and stall git.
-        var descriptors = [output, errors].map {
-            pollfd(fd: $0.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-        }
-        var collected = [Data(), Data()]
-        var chunk = [UInt8](repeating: 0, count: 65_536)
-        let deadline = Date().addingTimeInterval(timeout)
-        while descriptors.contains(where: { $0.fd >= 0 }) {
-            let remaining = deadline.timeIntervalSinceNow
-            if remaining <= 0 {
-                kill(process.processIdentifier, SIGKILL)
-                process.waitUntilExit()
-                throw Problem("o Git não respondeu em \(Int(timeout.rounded(.up)))s")
-            }
-            let ready = poll(&descriptors, nfds_t(descriptors.count), Int32(min(remaining * 1000, 1000)) + 1)
-            if ready < 0 {
-                if errno == EINTR { continue }
-                kill(process.processIdentifier, SIGKILL)
-                process.waitUntilExit()
-                throw Problem("não foi possível ler a resposta do Git: \(SystemMessage.describe(errno: errno))")
-            }
-            for index in descriptors.indices where descriptors[index].revents != 0 {
-                let count = read(descriptors[index].fd, &chunk, chunk.count)
-                if count > 0 {
-                    collected[index].append(contentsOf: chunk[0..<count])
-                } else if count == 0 || errno != EINTR {
-                    descriptors[index].fd = -1
-                }
-            }
-        }
-        process.waitUntilExit()
-        guard process.terminationReason == .exit else {
+        do {
+            let result = try ProcessRunner.run(
+                executableURL: executableURL, arguments: allArguments,
+                environment: environment, timeout: timeout)
+            return Output(status: result.status, stdout: result.stdout, stderr: result.stderr)
+        } catch ProcessRunner.Failure.timedOut {
+            throw Problem("o Git não respondeu em \(Int(timeout.rounded(.up)))s")
+        } catch ProcessRunner.Failure.unreadable(let code) {
+            throw Problem("não foi possível ler a resposta do Git: \(SystemMessage.describe(errno: code))")
+        } catch ProcessRunner.Failure.signalled {
             throw Problem("o Git foi encerrado por um sinal")
         }
-        return Output(status: process.terminationStatus, stdout: collected[0], stderr: collected[1])
     }
 }

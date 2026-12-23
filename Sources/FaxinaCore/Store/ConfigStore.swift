@@ -87,6 +87,46 @@ public enum ConfigStore {
         return config
     }
 
+    /// Configuration for actions on disk. With an explicit file, what the user's
+    /// own configuration protects stays protected.
+    public static func loadForApply(from url: URL? = nil) throws -> Config {
+        try loadForApply(from: url, userURL: userURL)
+    }
+
+    static func loadForApply(from url: URL?, userURL: URL) throws -> Config {
+        var config = try load(from: url, userURL: userURL)
+        if url != nil {
+            // A broken user file fails here instead of silently protecting nothing.
+            config.protectedPaths += try load(from: nil, userURL: userURL).protectedPaths
+        }
+        return config
+    }
+
+    /// Creates the user's configuration: the defaults with `root` as the folder to
+    /// scan. Never replaces an existing file.
+    @discardableResult
+    public static func createUserConfig(root: String) throws -> URL {
+        try createUserConfig(root: root, at: userURL)
+    }
+
+    @discardableResult
+    static func createUserConfig(root: String, at url: URL) throws -> URL {
+        guard let bundled = bundledURL else { throw ConfigError.fileNotFound("default.json") }
+        var config = try load(from: bundled, userURL: url)
+        config.roots = [root]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            try encoder.encode(config).write(to: url, options: .withoutOverwriting)
+        } catch {
+            throw ConfigError.unreadable(path: url.path, detail: SystemMessage.describe(error))
+        }
+        return url
+    }
+
     /// Expands `~` and returns a standardized absolute path.
     public static func absolutePath(_ path: String, relativeTo base: URL? = nil) throws -> String {
         // An empty path would silently resolve to the base folder.
@@ -110,7 +150,7 @@ public enum ConfigStore {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws {
         try validateValues(config)
-        guard !config.roots.isEmpty else { throw ConfigError.invalidValue("nenhuma raiz em \"roots\"") }
+        guard !config.roots.isEmpty else { throw ConfigError.invalidValue("nenhuma raiz em \"roots\". Use --root <pasta>.") }
 
         // Compared by device and inode, so case, symlinks and firmlinks do not fool it.
         var forbidden: [URL] = []

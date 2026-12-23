@@ -1,0 +1,77 @@
+import ArgumentParser
+import FaxinaCore
+import Foundation
+
+struct ApplyCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "apply",
+        abstract: "Remove as pastas de um plano, depois de conferir tudo de novo e pedir confirmação."
+    )
+
+    private static let confirmation = "apagar"
+
+    @Argument(help: "Id ou caminho do plano (obrigatório).")
+    var plan: String
+
+    @Flag(name: .long, help: "Simulação: mostra o que seria feito, sem mexer em nada.")
+    var dryRun = false
+
+    @Option(name: .long, help: "Pasta permitida (pode repetir). Substitui as raízes da configuração.")
+    var root: [String] = []
+
+    @Option(name: .long, help: "Arquivo de configuração a usar.")
+    var config: String?
+
+    func run() async throws {
+        guard getuid() != 0, geteuid() != 0 else {
+            throw ValidationError("Não rode o apply como administrador.")
+        }
+        // Asked first: nothing is scanned for a confirmation that cannot happen.
+        guard dryRun || (isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0) else {
+            throw ValidationError("O apply pede confirmação: rode num terminal, ou use --dry-run.")
+        }
+
+        var effective = try ConfigStore.loadForApply(from: configURL(config))
+        if !root.isEmpty { effective.roots = try root.map { try ConfigStore.absolutePath($0) } }
+        try ConfigStore.validate(effective)
+        let saved = try PlanStore().load(plan)
+
+        let applier = Applier(config: effective)
+        let progress = ProgressLine()
+        let review: Review
+        do {
+            review = try await applier.review(saved, progress: { progress.show($0) })
+        } catch {
+            progress.finish()
+            throw error
+        }
+        progress.finish()
+
+        print(Report.review(review, dryRun: dryRun))
+        if dryRun || review.items.isEmpty { return }
+
+        print("\nDigite \(Self.confirmation) para confirmar: ", terminator: "")
+        fflush(stdout)
+        guard readLine()?.trimmingCharacters(in: .whitespaces) == Self.confirmation else {
+            print("Cancelado. Nada foi alterado.")
+            throw ExitCode.failure
+        }
+
+        let results: [ApplyResult]
+        do {
+            results = try applier.apply(review, progress: { progress.show($0) })
+        } catch {
+            progress.finish()
+            throw error
+        }
+        progress.finish()
+        print(Report.results(results))
+        let incomplete = results.contains {
+            switch $0.outcome {
+            case .deleted, .trashed: false
+            case .refused, .failed, .partial: true
+            }
+        }
+        if incomplete { throw ExitCode.failure }
+    }
+}

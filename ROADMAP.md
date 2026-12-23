@@ -9,7 +9,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | # | Etapa | O que entrega | Tamanho | Depende de | Situação |
 |---|---|---|---|---|---|
 | 0 | Base | scan somente leitura e projeto aberto | M | — | ✅ |
-| 1 | Apagar com segurança | `faxina apply` | M | 0 | próxima |
+| 1 | Apagar com segurança | `faxina apply` | M | 0 | falta conferir à mão |
 | 2 | App e fluxo de limpeza | app com interface | G | 1 | |
 | 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | |
 | 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
@@ -33,14 +33,14 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
 É a única parte que pode causar perda, por isso vem antes da interface.
 
-- [ ] `faxina apply <plano>`, exigindo o plano e a confirmação
-- [ ] Conferir de novo, na hora de agir: regra, raízes, pastas protegidas, Git e se nada mudou desde o scan
-- [ ] Recusar o que está em uso por um processo aberto
-- [ ] Apagar só o que dá para recriar; o resto vai para a Lixeira
-- [ ] Simulação (`--dry-run`)
-- [ ] Histórico do que foi removido (`faxina log`)
-- [ ] Testes com links simbólicos, mudança no meio, repositório com alterações e disco montado dentro da pasta
-- [ ] Raiz padrão neutra, ou escolha guiada no primeiro uso
+- [x] `faxina apply <plano>`, exigindo o plano e a confirmação
+- [x] Conferir de novo, na hora de agir: regra, raízes, pastas protegidas, Git e se nada mudou desde o scan
+- [x] Recusar o que está em uso por um processo aberto
+- [x] Apagar só o que dá para recriar; o resto vai para a Lixeira
+- [x] Simulação (`--dry-run`)
+- [x] Histórico do que foi removido (`faxina log`)
+- [x] Testes com links simbólicos, mudança no meio, repositório com alterações e disco montado dentro da pasta
+- [x] Raiz padrão neutra, ou escolha guiada no primeiro uso
 
 **Pronto quando:** os testes passam e uma limpeza real pequena foi conferida à mão.
 

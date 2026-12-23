@@ -5,6 +5,9 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- `faxina apply <plano>`: remove as pastas de um plano depois de conferir tudo de novo e pedir confirmação. `--dry-run` só mostra o que seria feito. Apaga de vez apenas o que dá para recriar; o resto vai para a Lixeira.
+- `faxina log`: histórico do que foi removido.
+- Recusa de pastas em uso por um processo aberto.
 - `faxina scan`: acha `node_modules`, `.next`, `.turbo`, `target`, `venv` e `.gradle` de projetos parados e salva um plano, sem alterar nada.
 - `faxina show` e `faxina config`.
 - Regras editáveis em JSON.
@@ -12,3 +15,9 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Tamanho real no APFS, contando clones e hard links uma única vez.
 - Proteções de caminho e de Git que, na dúvida, deixam a pasta de fora.
 - Licença MIT, documentação, protótipo das telas, CI e modelos de contribuição.
+
+### Alterado
+- Não há mais pasta raiz padrão: o primeiro `scan` pergunta qual analisar, ou use `--root`.
+
+### Corrigido
+- Alterações não commitadas em uma worktree ligada agora contam como atividade de todo o repositório.

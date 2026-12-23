@@ -1,5 +1,5 @@
 {
-  "roots": ["~/Documents/Projetos"],
+  "roots": [],
   "protectedPaths": [],
   "idleDays": 30,
   "rules": [
