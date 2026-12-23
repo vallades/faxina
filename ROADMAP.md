@@ -1,0 +1,139 @@
+# Roadmap
+
+**Ordem:** primeiro o que libera espaço com segurança, depois o uso diário, por último a conveniência. Cada etapa termina em algo que dá para usar e só fecha quando cumpre o "pronto quando".
+
+Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Veja o [guia de contribuição](CONTRIBUTING.md).
+
+## Visão geral
+
+| # | Etapa | O que entrega | Tamanho | Depende de | Situação |
+|---|---|---|---|---|---|
+| 0 | Base | scan somente leitura e projeto aberto | M | — | ✅ |
+| 1 | Apagar com segurança | `faxina apply` | M | 0 | próxima |
+| 2 | App e fluxo de limpeza | app com interface | G | 1 | |
+| 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | |
+| 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
+| 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | |
+| 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | |
+| 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | |
+| 8 | Arquivamento | mover mídia para HD externo | M | 2 | |
+| 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | |
+
+Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
+
+## 0. Base ✅
+
+- [x] Scan de dependências, builds, Python e Gradle (`scan`, `show`, `config`)
+- [x] Medição de tamanho real no APFS
+- [x] Proteções de caminho e de Git
+- [x] Protótipo das telas
+- [x] Licença, documentação, CI e modelos de contribuição
+
+## 1. Apagar com segurança
+
+É a única parte que pode causar perda, por isso vem antes da interface.
+
+- [ ] `faxina apply <plano>`, exigindo o plano e a confirmação
+- [ ] Conferir de novo, na hora de agir: regra, raízes, pastas protegidas, Git e se nada mudou desde o scan
+- [ ] Recusar o que está em uso por um processo aberto
+- [ ] Apagar só o que dá para recriar; o resto vai para a Lixeira
+- [ ] Simulação (`--dry-run`)
+- [ ] Histórico do que foi removido (`faxina log`)
+- [ ] Testes com links simbólicos, mudança no meio, repositório com alterações e disco montado dentro da pasta
+- [ ] Raiz padrão neutra, ou escolha guiada no primeiro uso
+
+**Pronto quando:** os testes passam e uma limpeza real pequena foi conferida à mão.
+
+## 2. App e fluxo de limpeza
+
+- [ ] App em SwiftUI usando o mesmo `FaxinaCore`, empacotado e assinado
+- [ ] Tema, barra lateral e ícones a partir do protótipo, com identidade visual própria
+- [ ] Conferir a licença das imagens geradas antes de incluí-las
+- [ ] Pedido de Acesso Total ao Disco
+
+**Telas:** primeira execução, revisão (dependências, builds, Python e Gradle), ignorados, confirmação, limpando, concluído, histórico.
+
+**Pronto quando:** dá para limpar um projeto parado do começo ao fim sem o terminal.
+
+## 3. Arquivos
+
+- [ ] Varredura profunda com progresso e cancelamento
+- [ ] Arquivos grandes, com filtros por tipo, tamanho e tempo sem abrir
+- [ ] Duplicados e "verificar um arquivo", marcando clones que não liberam espaço
+- [ ] Downloads e Lixeiras
+- [ ] Uso do disco por categoria e mapa do disco
+
+**Telas:** início, arquivos grandes, duplicados, Downloads, Lixeiras, mapa do disco.
+
+**Pronto quando:** nenhum arquivo pessoal vem marcado, tudo vai para a Lixeira com confirmação e os tamanhos batem com uma conferência manual.
+
+## 4. Limpeza e verificação inteligente
+
+- [ ] Regras de caches de apps e navegadores, logs e instaladores antigos
+- [ ] Avisar quando o app precisa ser fechado
+- [ ] Caches de ferramentas e `git lfs prune` pelos comandos de cada uma
+- [ ] Verificação inteligente: roda os scans e resume num só resultado
+
+**Telas:** lixo e caches, caches e Git LFS, varrendo, resultado.
+
+**Pronto quando:** depois de limpar, os apps abrem normalmente.
+
+## 5. Monitor
+
+Pode andar em paralelo com as etapas 3 e 4.
+
+- [ ] Coletor de memória, CPU, disco, energia, rede e bateria
+- [ ] Painel na barra de menus com quatro abas
+- [ ] Encerrar um app pesado, com confirmação
+- [ ] Histórico de bateria e disco guardado só no próprio Mac
+
+**Telas:** barra de menus, ao vivo, bateria, rede.
+
+**Pronto quando:** os números batem com o Monitor de Atividade e o consumo do próprio app foi medido e é baixo.
+
+## 6. Proativo
+
+- [ ] Abrir com o Mac
+- [ ] Alertas com ação sugerida: disco, memória, bateria, Lixeira
+- [ ] Verificação agendada, que só lê
+- [ ] Notificações e horário de silêncio
+- [ ] Ajustes completos
+
+**Telas:** alertas, notificações, ajustes.
+
+**Pronto quando:** um alerta não se repete sem parar e cada um leva à tela certa.
+
+## 7. Aplicativos
+
+- [ ] Atualizações: Homebrew, App Store e feed do próprio app, mostrando a origem
+- [ ] Desinstalar com as sobras, tudo para a Lixeira
+- [ ] Itens de início: desligar os agentes do usuário; para os demais, abrir Ajustes do Sistema
+
+**Telas:** atualizações, desinstalar, itens de início. No protótipo todo item de início tem liga e desliga; o app precisa separar os que só mudam em Ajustes do Sistema.
+
+**Pronto quando:** desinstalar um app de teste não deixa sobras nem leva arquivo de outro app.
+
+## 8. Arquivamento
+
+- [ ] Marcar uma pasta de projeto como entregue
+- [ ] Copiar para o HD, conferir o conteúdo e gravar um manifesto
+- [ ] Só então mandar o original para a Lixeira
+
+**Telas:** vídeos entregues.
+
+**Pronto quando:** um projeto arquivado abre a partir do HD.
+
+## 9. Assistentes (opcional)
+
+- [ ] Servidor MCP que só lê e monta planos; aplicar continua sendo uma ação da pessoa
+
+## Fora do escopo
+
+Antivírus, limpeza de histórico e senhas, controle de permissões de outros apps, e-mail, serviços de nuvem, detecção de imagens parecidas e telemetria.
+
+## A confirmar no caminho
+
+- Se a assinatura local basta para notificações e para abrir com o Mac (etapas 2 e 6)
+- Leitura da temperatura da bateria (etapa 5)
+- Desligar itens de início pelo `launchctl` (etapa 7)
+- Instalador e distribuição assinada para quem não compila (depois da etapa 2)

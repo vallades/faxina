@@ -1,0 +1,33 @@
+name: Problema
+description: Algo não funciona como deveria
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Se o problema pode apagar o que não devia, **não abra issue**. Veja o SECURITY.md.
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: O que aconteceu
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que você esperava
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      description: Use uma pasta de teste. Remova nomes e caminhos pessoais.
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão ou commit, macOS e chip
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Falha de segurança ou risco de perda de dados
+    url: https://github.com/vallades/faxina/security/policy
+    about: Não abra issue pública. Veja como relatar em privado.
+  - name: Perguntas e ideias
+    url: https://github.com/vallades/faxina/discussions
+    about: Conversa aberta, antes de virar issue.

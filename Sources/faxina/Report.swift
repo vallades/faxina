@@ -1,0 +1,185 @@
+import FaxinaCore
+import Foundation
+
+enum Report {
+    private static let topCount = 10
+
+    static func summary(of plan: Plan, savedAt url: URL) -> String {
+        var lines = ["Varredura concluída. Nada foi alterado nos seus projetos.", ""]
+        if plan.candidates.isEmpty {
+            lines.append("Nenhuma pasta candidata encontrada.")
+        } else {
+            lines.append("Por regra:")
+            var rows = [["REGRA", "ITENS", "REAL (ATÉ)", "APARENTE"]]
+            let groups = Dictionary(grouping: plan.candidates, by: \.ruleID)
+                .sorted { (realTotal($0.value), $1.key) > (realTotal($1.value), $0.key) }
+            for (rule, items) in groups {
+                rows.append([printable(rule), "\(items.count)", size(realTotal(items)), size(apparentTotal(items))])
+            }
+            rows.append([
+                "total", "\(plan.candidates.count)",
+                size(realTotal(plan.candidates)), size(apparentTotal(plan.candidates)),
+            ])
+            lines += table(rows, rightAligned: [1, 2, 3])
+
+            lines += ["", "Maiores itens:"]
+            let top = largestFirst(plan.candidates).prefix(topCount).map {
+                [size($0.realSize), name(of: $0.action), path($0.path)]
+            }
+            lines += table(top, rightAligned: [0])
+        }
+        lines += [
+            "",
+            "Ignorados: \(plan.skipped.count)" + (plan.skipped.isEmpty ? "" : " (veja com --skipped no show)"),
+            "",
+        ]
+        lines += sizeNotes
+        lines += [
+            "",
+            "Plano: \(printable(plan.id))",
+            "Salvo em: \(path(url.path))",
+            "Detalhes: faxina show \(printable(plan.id))",
+        ]
+        return lines.joined(separator: "\n")
+    }
+
+    static func details(of plan: Plan, limit: Int?, includeSkipped: Bool) -> String {
+        var lines = [
+            "Plano \(printable(plan.id)), criado em \(dateTime(plan.createdAt))",
+            "Raízes: \(plan.roots.map(path).joined(separator: ", "))",
+            "Candidatos: \(plan.candidates.count). Real (até): \(size(realTotal(plan.candidates))). "
+                + "Aparente: \(size(apparentTotal(plan.candidates))).",
+            "",
+        ]
+        let sorted = largestFirst(plan.candidates)
+        let shown = Array(sorted.prefix(limit ?? sorted.count))
+        if shown.isEmpty {
+            lines.append("Nenhuma pasta candidata neste plano.")
+        } else {
+            let rows = [["REAL", "AÇÃO", "RISCO", "PARADO DESDE", "CAMINHO"]]
+                + shown.map {
+                    [
+                        size($0.realSize), name(of: $0.action), name(of: $0.risk),
+                        "\(day($0.lastActivity)) (\(days(from: $0.lastActivity, to: plan.createdAt)))",
+                        path($0.path),
+                    ]
+                }
+            let formatted = table(rows, rightAligned: [0])
+            lines.append(formatted[0])
+            for (line, candidate) in zip(formatted.dropFirst(), shown) {
+                lines.append(line)
+                if let how = candidate.howToRecreate {
+                    lines.append("      como recriar: \(printable(how))")
+                }
+                lines.append("      motivo: \(printable(candidate.reason))")
+            }
+            if shown.count < sorted.count {
+                lines += ["", "Mais \(sorted.count - shown.count) itens não mostrados (aumente ou remova --limit)."]
+            }
+        }
+
+        lines.append("")
+        if includeSkipped {
+            lines.append("Ignorados (\(plan.skipped.count)):")
+            for item in plan.skipped {
+                lines.append("  \(path(item.path))")
+                lines.append("      motivo: \(printable(item.reason))")
+            }
+        } else if !plan.skipped.isEmpty {
+            lines.append("Ignorados: \(plan.skipped.count) (use --skipped para ver os motivos).")
+        }
+        lines.append("")
+        lines += sizeNotes
+        lines.append("As ações são propostas: este comando não altera nada e ainda não existe `apply`.")
+        return lines.joined(separator: "\n")
+    }
+
+    private static let sizeNotes = [
+        "Os tamanhos são estimativas. \"Real\" conta uma única vez os blocos compartilhados (hard links e",
+        "clones APFS) e é um teto: o espaço liberado de fato pode ser menor. \"Aparente\" soma tudo de novo",
+        "a cada repetição.",
+    ]
+
+    // MARK: - Formatting
+
+    private static func largestFirst(_ candidates: [Candidate]) -> [Candidate] {
+        candidates.sorted { ($0.realSize, $1.path) > ($1.realSize, $0.path) }
+    }
+
+    private static func realTotal(_ candidates: [Candidate]) -> Int64 {
+        candidates.reduce(0) { $0 + $1.realSize }
+    }
+
+    private static func apparentTotal(_ candidates: [Candidate]) -> Int64 {
+        candidates.reduce(0) { $0 + $1.apparentSize }
+    }
+
+    /// Decimal units, as in Finder, with a decimal comma.
+    private static func size(_ bytes: Int64) -> String {
+        guard bytes >= 1000 else { return "\(bytes) B" }
+        var value = Double(bytes)
+        var unit = 0
+        let units = ["B", "kB", "MB", "GB", "TB"]
+        while value >= 999.95 && unit < units.count - 1 {
+            value /= 1000
+            unit += 1
+        }
+        return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") + " " + units[unit]
+    }
+
+    private static func name(of action: ActionKind) -> String {
+        switch action {
+        case .delete: "apagar"
+        case .trash: "lixeira"
+        case .clone: "clonar"
+        case .archive: "arquivar"
+        }
+    }
+
+    private static func name(of risk: Risk) -> String {
+        switch risk {
+        case .low: "baixo"
+        case .medium: "médio"
+        }
+    }
+
+    private static func path(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        return printable(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
+    }
+
+    private static func day(_ date: Date) -> String {
+        format(date, "dd/MM/yyyy")
+    }
+
+    private static func dateTime(_ date: Date) -> String {
+        format(date, "dd/MM/yyyy HH:mm")
+    }
+
+    private static func format(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+
+    private static func days(from start: Date, to end: Date) -> String {
+        let count = max(Int(end.timeIntervalSince(start) / 86_400), 0)
+        return count == 1 ? "1 dia" : "\(count) dias"
+    }
+
+    /// Pads every column but the last one.
+    private static func table(_ rows: [[String]], rightAligned: Set<Int>) -> [String] {
+        guard let columns = rows.first?.count else { return [] }
+        let widths = (0..<columns).map { column in rows.map { $0[column].count }.max() ?? 0 }
+        return rows.map { row in
+            let cells = row.enumerated().map { column, cell -> String in
+                let padding = String(repeating: " ", count: widths[column] - cell.count)
+                if rightAligned.contains(column) { return padding + cell }
+                return column == columns - 1 ? cell : cell + padding
+            }
+            return "  " + cells.joined(separator: "  ")
+        }
+    }
+}

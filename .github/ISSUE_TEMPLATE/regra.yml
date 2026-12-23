@@ -1,0 +1,37 @@
+name: Nova regra de limpeza
+description: Uma pasta ou cache que a Faxina deveria encontrar
+title: "regra: "
+labels: ["regra"]
+body:
+  - type: input
+    id: ferramenta
+    attributes:
+      label: Ferramenta ou app
+    validations:
+      required: true
+  - type: input
+    id: caminho
+    attributes:
+      label: Pasta ou padrão
+      description: Use ~ no lugar da sua pasta pessoal.
+    validations:
+      required: true
+  - type: textarea
+    id: recriar
+    attributes:
+      label: O conteúdo volta sozinho? Como?
+    validations:
+      required: true
+  - type: textarea
+    id: risco
+    attributes:
+      label: O que se perde se apagar na hora errada
+    validations:
+      required: true
+  - type: input
+    id: fonte
+    attributes:
+      label: Fonte
+      description: Documentação pública da ferramenta ou sua própria observação. Não use dados de outros apps de limpeza.
+    validations:
+      required: true

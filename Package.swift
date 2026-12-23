@@ -1,0 +1,28 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "Faxina",
+    platforms: [.macOS(.v14)],
+    products: [
+        .library(name: "FaxinaCore", targets: ["FaxinaCore"]),
+        .executable(name: "faxina", targets: ["faxina"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0")
+    ],
+    targets: [
+        .target(
+            name: "FaxinaCore",
+            resources: [.copy("Resources/default.json")]
+        ),
+        .executableTarget(
+            name: "faxina",
+            dependencies: [
+                "FaxinaCore",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ]
+        ),
+        .testTarget(name: "FaxinaCoreTests", dependencies: ["FaxinaCore"]),
+    ]
+)

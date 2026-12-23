@@ -1,0 +1,46 @@
+import Foundation
+
+/// When a project was last worked on: the newest modification time of its own files.
+struct ProjectActivity: Sendable {
+    /// Newest modification time seen. `nil` when there was no file to look at.
+    /// For an active project the walk stops early, so it is only a lower bound.
+    var newest: Date?
+    /// Folders or entries that could not be read.
+    var errors: Int
+
+    /// - Parameters:
+    ///   - rules: folders a rule matches are generated and say nothing about the
+    ///     user's work. A folder that only shares a rule's name is looked into.
+    ///   - activeSince: stop as soon as a file at least this new shows up.
+    static func measure(
+        directory: String, rules: RuleIndex, activeSince: Date
+    ) -> ProjectActivity {
+        var activity = ProjectActivity(newest: nil, errors: 0)
+        var pending = [directory]
+
+        while let current = pending.popLast() {
+            let listing: FileSystem.Listing
+            switch FileSystem.list(current, withModificationDates: true) {
+            case .success(let value):
+                listing = value
+            case .failure(.vanished):
+                continue
+            case .failure(.unreadable):
+                activity.errors += 1
+                continue
+            }
+            activity.errors += listing.errors
+
+            for entry in listing.entries where entry.name != ".git" && entry.name != ".DS_Store" {
+                if entry.kind == .directory {
+                    if rules.rule(named: entry.name, in: current, listing: listing) != nil { continue }
+                    pending.append(FileSystem.join(current, entry.name))
+                } else if let modified = entry.modified, modified > (activity.newest ?? .distantPast) {
+                    activity.newest = modified
+                    if modified >= activeSince { return activity }
+                }
+            }
+        }
+        return activity
+    }
+}

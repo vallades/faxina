@@ -1,0 +1,19 @@
+name: Sugestão de função
+description: Uma ideia para a Faxina
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema você quer resolver
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Como imagina que funcionaria
+  - type: input
+    id: etapa
+    attributes:
+      label: Etapa do roadmap, se souber

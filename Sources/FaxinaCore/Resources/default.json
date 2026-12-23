@@ -1,0 +1,68 @@
+{
+  "roots": ["~/Documents/Projetos"],
+  "protectedPaths": [],
+  "idleDays": 30,
+  "rules": [
+    {
+      "id": "node-modules",
+      "match": { "dirName": "node_modules" },
+      "require": {
+        "siblings": ["package.json"],
+        "lockfiles": ["pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", "npm-shrinkwrap.json"],
+        "gitIgnored": true
+      },
+      "action": "delete",
+      "regenerate": "instalar as dependências do projeto"
+    },
+    {
+      "id": "next-build",
+      "match": { "dirName": ".next" },
+      "require": { "siblings": ["package.json"], "gitIgnored": true },
+      "action": "delete",
+      "regenerate": "rodar o build do Next.js"
+    },
+    {
+      "id": "turbo-cache",
+      "match": { "dirName": ".turbo" },
+      "require": { "siblings": ["package.json", "turbo.json"], "gitIgnored": true },
+      "action": "delete",
+      "regenerate": "rodar o build de novo"
+    },
+    {
+      "id": "cargo-target",
+      "match": { "dirName": "target" },
+      "require": { "siblings": ["Cargo.toml"], "gitIgnored": true },
+      "action": "delete",
+      "regenerate": "cargo build"
+    },
+    {
+      "id": "python-dot-venv",
+      "match": { "dirName": ".venv" },
+      "require": {
+        "siblings": ["pyproject.toml", "requirements.txt"],
+        "lockfiles": ["uv.lock", "poetry.lock"],
+        "gitIgnored": true
+      },
+      "action": "delete",
+      "regenerate": "recriar o ambiente virtual"
+    },
+    {
+      "id": "python-venv",
+      "match": { "dirName": "venv" },
+      "require": {
+        "siblings": ["pyproject.toml", "requirements.txt"],
+        "lockfiles": ["uv.lock", "poetry.lock"],
+        "gitIgnored": true
+      },
+      "action": "delete",
+      "regenerate": "recriar o ambiente virtual"
+    },
+    {
+      "id": "gradle-project",
+      "match": { "dirName": ".gradle" },
+      "require": { "siblings": ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"], "gitIgnored": true },
+      "action": "delete",
+      "regenerate": "rodar o build do Gradle"
+    }
+  ]
+}
