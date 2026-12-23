@@ -59,13 +59,17 @@ private struct Layout {
         #expect(verdict(layout.guardian(), layout.sandbox.path("root/./app//node_modules/")) == .allowed)
     }
 
-    @Test func toleratesSystemLinksAboveTheRoot() throws {
+    @Test func toleratesLinksAboveTheRoot() throws {
         let layout = try Layout()
+        // A link of our own above the root, as `/var` is above the temporary folder.
+        let above = try layout.sandbox.link("above", to: layout.sandbox.url)
+        let linkedRoot = above.appendingPathComponent("root")
+        let linkedModules = linkedRoot.appendingPathComponent("app/node_modules")
         let physicalRoot = try resolved(layout.root)
         let physicalModules = try resolved(layout.modules)
-        #expect(physicalRoot.path != layout.root.path, "temporary directory should go through /var")
-        #expect(verdict(layout.guardian(), physicalModules) == .allowed)
-        #expect(verdict(layout.guardian(roots: [physicalRoot]), layout.modules) == .allowed)
+        #expect(physicalRoot.path != linkedRoot.path)
+        #expect(verdict(layout.guardian(roots: [linkedRoot]), physicalModules) == .allowed)
+        #expect(verdict(layout.guardian(roots: [physicalRoot]), linkedModules) == .allowed)
     }
 
     @Test func toleratesRootConfiguredAsLink() throws {

@@ -8,7 +8,7 @@ private struct Sandbox {
     let root: URL
 
     init() throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("measure-\(UUID().uuidString)")
+        root = TestDirectory.base.appendingPathComponent("measure-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 

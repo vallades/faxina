@@ -8,7 +8,7 @@ final class SafetySandbox {
 
     private static let base: URL = {
         atexit { SafetySandbox.removeAll() }
-        return FileManager.default.temporaryDirectory
+        return TestDirectory.base
             .appendingPathComponent("faxina-safety-\(getpid())")
     }()
 
