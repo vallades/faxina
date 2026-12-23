@@ -250,7 +250,7 @@ import Testing
         #expect(candidate.risk == .low)
     }
 
-    @Test func unreadableWorktreeRaisesTheRisk() async throws {
+    @Test func unreadableWorktreeKeepsTheFolder() async throws {
         let box = try ScanSandbox()
         defer { box.remove() }
         try repository(box, worktrees: ["feature"])
@@ -260,14 +260,14 @@ import Testing
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: feature)
         }
 
-        let candidate = try #require(try await box.scan(roots: ["app"]).candidates.first)
+        let plan = try await box.scan(roots: ["app"])
 
-        #expect(candidate.risk == .medium)
-        #expect(candidate.reason.contains("não pôde ser lida"))
+        #expect(plan.candidates.isEmpty)
+        #expect(plan.skipped.contains { $0.reason.contains("não pôde ser lida") })
     }
 
     @Test(arguments: [("gitdir", "not a path"), ("locked", "removable drive")])
-    func worktreeThatCannotBeCheckedRaisesTheRisk(file: String, content: String) async throws {
+    func worktreeThatCannotBeCheckedKeepsTheFolder(file: String, content: String) async throws {
         let box = try ScanSandbox()
         defer { box.remove() }
         try repository(box, worktrees: ["feature"])
@@ -275,10 +275,10 @@ import Testing
         // A locked worktree may be on a drive that is not mounted: not the same as removed.
         if file == "locked" { try FileManager.default.removeItem(atPath: box.path("feature")) }
 
-        let candidate = try #require(try await box.scan(roots: ["app"]).candidates.first)
+        let plan = try await box.scan(roots: ["app"])
 
-        #expect(candidate.risk == .medium)
-        #expect(candidate.reason.contains("não pôde ser lida"))
+        #expect(plan.candidates.isEmpty)
+        #expect(plan.skipped.contains { $0.reason.contains("não pôde ser lida") })
     }
 
     // MARK: - Submodules and worktrees
@@ -337,6 +337,27 @@ import Testing
         #expect(try await box.scan(roots: ["feature"]).candidates.isEmpty)
     }
 
+    @Test func editInTheSuperprojectKeepsAnOlderSubmodule() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try box.file("super/readme.md")
+        try box.file("super/.gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ../lib\n")
+        // A real `.git` folder inside, as old Git versions left it.
+        try box.npmProject("super/sub")
+        try box.file("super/sub/.gitignore", "node_modules\n")
+        for name in ["super/sub", "super"] {
+            try box.git(name, "init", "-q")
+        }
+        try age(box)
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["super"]))
+                == [box.path("super/sub/node_modules")])
+
+        try box.file("super/readme.md", "changed", ageDays: 1)
+
+        #expect(try await box.scan(roots: ["super"]).candidates.isEmpty)
+    }
+
     // MARK: - Git, whatever `gitIgnored` says
 
     @Test func gitIgnoredFalseOnlyRelaxesTheNotIgnoredCase() async throws {
@@ -379,6 +400,7 @@ import Testing
         let candidate = try #require(try await box.scan(rules: rules).candidates.first)
 
         #expect(candidate.path == box.path("py/.venv"))
-        #expect(candidate.risk == .low)
+        // Installed by hand is possible: never certain.
+        #expect(candidate.risk == .medium)
     }
 }

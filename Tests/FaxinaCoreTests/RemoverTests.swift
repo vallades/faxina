@@ -347,7 +347,7 @@ private func isPartialFailure(_ error: any Error, partial expected: Bool) -> Boo
     }
 
     @Test(arguments: [false, true])
-    func readOnlyFolderStopsWithoutChangingPermissions(somethingBefore: Bool) throws {
+    func readOnlyFolderIsRefusedBeforeAnythingGoes(somethingBefore: Bool) throws {
         let fixture = try Fixture()
         if somethingBefore { try fixture.box.file("tree/a-file") }
         try fixture.box.file("tree/locked/file", "kept")
@@ -357,11 +357,11 @@ private func isPartialFailure(_ error: any Error, partial expected: Bool) -> Boo
 
         #expect {
             try Remover(trash: noTrash).delete(fixture.path("tree"), expecting: identity)
-        } throws: { isPartialFailure($0, partial: somethingBefore) }
+        } throws: { isPartialFailure($0, partial: false) }
 
         #expect(try fixture.info("tree/locked").st_mode & 0o777 == 0o555)
         #expect(try fixture.contents("tree/locked/file") == "kept")
-        #expect(!fixture.exists("tree/a-file"))
+        #expect(fixture.exists("tree/a-file") == somethingBefore)
     }
 
     @Test(arguments: [mode_t(0), 0o444, 0o111])
@@ -379,6 +379,33 @@ private func isPartialFailure(_ error: any Error, partial expected: Bool) -> Boo
 
         #expect(fixture.exists("tree/a-file"))
         #expect(try fixture.info("tree/locked").st_mode & 0o777 == mode)
+    }
+
+    @Test func lockedItemIsRefusedBeforeAnythingGoes() throws {
+        let fixture = try Fixture()
+        try fixture.box.file("tree/a.txt")
+        try fixture.box.file("tree/locked.txt")
+        #expect(chflags(fixture.path("tree/locked.txt"), UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(fixture.path("tree/locked.txt"), 0) }
+        let (identity, _) = try fixture.snapshot()
+
+        #expect {
+            try Remover(trash: { _ in nil }).delete(fixture.path("tree"), expecting: identity)
+        } throws: { isPartialFailure($0, partial: false) }
+        #expect(fixture.exists("tree/a.txt"))
+    }
+
+    @Test func deleteLooksAtChangeTimesAgain() throws {
+        let fixture = try Fixture()
+        try fixture.box.file("tree/sub/a.txt")
+        let (identity, date) = try fixture.snapshot()
+        try fixture.box.file("tree/sub/new-work.txt")
+
+        #expect(throws: RemoverError.changed(fixture.path("tree"))) {
+            try Remover(trash: { _ in nil }).delete(fixture.path("tree"), expecting: identity, changedAfter: date)
+        }
+        #expect(fixture.exists("tree/sub/a.txt"))
+        #expect(fixture.exists("tree/sub/new-work.txt"))
     }
 
     @Test func movesToTheTrash() throws {

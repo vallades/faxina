@@ -45,7 +45,7 @@ O plano é um arquivo que qualquer um pode editar, então o `apply` só o usa pa
 5. Nenhum processo com arquivo aberto na pasta ou trabalhando no projeto.
 6. Apagar de vez só o que tem como recriar. O resto vai para a Lixeira.
 
-Os itens 3 a 5 são refeitos depois da confirmação, logo antes de cada remoção. A remoção é feita a partir de pastas já abertas, sem seguir links, para que uma troca no meio não a desvie. Cada tentativa é gravada no histórico antes de começar; sem histórico, nada é removido.
+Depois da confirmação, todos os itens são refeitos, e só se age no que continua sendo a mesma pasta. Os itens 3 a 5 são conferidos ainda uma vez, logo antes de cada remoção. A remoção é feita a partir de pastas já abertas, sem seguir links, para que uma troca no meio não a desvie. Cada tentativa é gravada no histórico antes de começar; sem histórico, nada é removido.
 
 A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso.
 

@@ -25,7 +25,9 @@ struct ProjectRelations: Sendable {
     /// that lists it, else itself.
     func activityUnit(of projectPath: String, root: String) -> String {
         if var found = repository(of: projectPath) {
-            while Self.isSubmodule(found), let outer = repository(of: FileSystem.parent(of: found)) {
+            while let outer = repository(of: FileSystem.parent(of: found)),
+                Self.isSubmodule(found) || Self.lists(outer, submodule: found)
+            {
                 found = outer
             }
             return found
@@ -144,6 +146,18 @@ struct ProjectRelations: Sendable {
         return directories
             .compactMap { FileSystem.modificationDate(FileSystem.join($0, "logs/HEAD")) }
             .max()
+    }
+
+    /// Older submodules keep a real `.git` folder; `.gitmodules` still names them.
+    private static func lists(_ repository: String, submodule: String) -> Bool {
+        let file = FileSystem.join(repository, ".gitmodules")
+        guard FileSystem.isFile(file), let text = try? String(contentsOfFile: file, encoding: .utf8) else {
+            return false
+        }
+        return text.split(whereSeparator: \.isNewline).contains { line in
+            let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            return parts.count == 2 && parts[0] == "path" && FileSystem.join(repository, parts[1]) == submodule
+        }
     }
 
     private func isHomeOrAbove(_ path: String) -> Bool {

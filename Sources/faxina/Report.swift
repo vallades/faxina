@@ -24,7 +24,7 @@ enum Report {
 
             lines += ["", "Maiores itens:"]
             let top = largestFirst(plan.candidates).prefix(topCount).map {
-                [size($0.realSize), name(of: $0.action), path($0.path)]
+                [size($0.realSize), name(of: proposed($0)), path($0.path)]
             }
             lines += table(top, rightAligned: [0])
         }
@@ -59,7 +59,7 @@ enum Report {
             let rows = [["REAL", "AÇÃO", "RISCO", "PARADO DESDE", "CAMINHO"]]
                 + shown.map {
                     [
-                        size($0.realSize), name(of: $0.action), name(of: $0.risk),
+                        size($0.realSize), name(of: proposed($0)), name(of: $0.risk),
                         "\(day($0.lastActivity)) (\(days(from: $0.lastActivity, to: plan.createdAt)))",
                         path($0.path),
                     ]
@@ -94,8 +94,16 @@ enum Report {
         return lines.joined(separator: "\n")
     }
 
+    static func totals(_ review: Review) -> String {
+        func total(_ action: ActionKind) -> String {
+            let items = review.items.filter { $0.action == action }
+            return "\(items.count) (até \(size(realTotal(items.map(\.candidate)))))"
+        }
+        return "Apagar de vez: \(total(.delete)). Mandar para a Lixeira: \(total(.trash))."
+    }
+
     static func review(_ review: Review, dryRun: Bool) -> String {
-        var lines = ["Plano \(printable(review.planID)), criado em \(dateTime(review.planDate)). Tudo foi conferido de novo agora."]
+        var lines = ["Plano \(printable(review.plan.id)), criado em \(dateTime(review.plan.createdAt)). Tudo foi conferido de novo agora."]
         for (action, title) in [(ActionKind.delete, "Será APAGADO de vez"), (.trash, "Vai para a Lixeira")] {
             let items = review.items.filter { $0.action == action }
             guard !items.isEmpty else { continue }
@@ -157,6 +165,11 @@ enum Report {
     ]
 
     // MARK: - Formatting
+
+    /// What `apply` would do with it: only certain things are deleted for good.
+    private static func proposed(_ candidate: Candidate) -> ActionKind {
+        Applier.action(planned: candidate, current: candidate) ?? candidate.action
+    }
 
     private static func largestFirst(_ candidates: [Candidate]) -> [Candidate] {
         candidates.sorted { ($0.realSize, $1.path) > ($1.realSize, $0.path) }

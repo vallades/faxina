@@ -14,6 +14,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Detecção de projeto parado, incluindo monorepos e worktrees.
 - Tamanho real no APFS, contando clones e hard links uma única vez.
 - Proteções de caminho e de Git que, na dúvida, deixam a pasta de fora.
+- Pastas com o nome de algo recriável, mas com chaves, senhas ou ambiente montado à mão, ficam de fora ou vão para a Lixeira.
 - Licença MIT, documentação, protótipo das telas, CI e modelos de contribuição.
 
 ### Alterado
@@ -21,3 +22,4 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ### Corrigido
 - Alterações não commitadas em uma worktree ligada agora contam como atividade de todo o repositório.
+- Criar, renomear ou remover arquivos agora conta como atividade, mesmo quando as datas dos arquivos são antigas. Se não der para ler parte do projeto, a pasta fica.

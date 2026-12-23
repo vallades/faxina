@@ -289,9 +289,21 @@ extension DependencyScanner {
         }
 
         if activity.errors > 0 {
-            risk = .medium
-            notes.append("Parte do projeto não pôde ser lida, então a última atividade pode ser mais recente.")
+            return skip(
+                "Parte do projeto (ou de uma worktree dele) não pôde ser lida, então pode haver trabalho recente: foi mantida."
+            )
         }
+
+        switch ContentGuard.verdict(folder: path, rule: rule, parent: item.match.parent) {
+        case .regenerable:
+            break
+        case .trashOnly(let note):
+            risk = .medium
+            notes.append(note)
+        case .keep(let reason):
+            return skip(reason)
+        }
+
 
         do {
             // Taken before measuring, so changes made from here on are detected.

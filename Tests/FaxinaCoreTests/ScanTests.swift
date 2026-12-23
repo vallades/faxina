@@ -62,6 +62,18 @@ struct ScanSandbox {
         try #require(process.terminationStatus == 0)
     }
 
+    /// Creating files leaves every folder looking new; a quiet project's are old.
+    func ageDirectories(days: Double = 100.5) throws {
+        let old: [FileAttributeKey: Any] = [.modificationDate: now.addingTimeInterval(-days * 86_400)]
+        let walker = FileManager.default.enumerator(atPath: root.path)
+        while let relative = walker?.nextObject() as? String {
+            if walker?.fileAttributes?[.type] as? FileAttributeType == .typeDirectory {
+                try FileManager.default.setAttributes(old, ofItemAtPath: path(relative))
+            }
+        }
+        try FileManager.default.setAttributes(old, ofItemAtPath: root.path)
+    }
+
     func scan(
         roots: [String] = [""], protected: [String] = [], idleDays: Int = 30,
         rules: [Rule] = ScanSandbox.rules, home: String? = nil
@@ -71,6 +83,7 @@ struct ScanSandbox {
             protectedPaths: protected.map { path($0) },
             idleDays: idleDays,
             rules: rules)
+        try ageDirectories()
         let scanner = home.map { DependencyScanner(config: config, home: path($0)) }
             ?? DependencyScanner(config: config)
         return try await scanner.scan(now: now)
@@ -381,7 +394,7 @@ struct ScanSandbox {
         #expect(earlier.wholeMatch(of: /\d{8}-\d{6}-[0-9a-f]{4}/) != nil)
     }
 
-    @Test func projectWithoutCountableFilesHasNoActivityDate() throws {
+    @Test func ignoredAndGeneratedFilesAreNotActivity() throws {
         let box = try ScanSandbox()
         defer { box.remove() }
         try box.file("app/node_modules/dep.js")
@@ -393,9 +406,11 @@ struct ScanSandbox {
                 id: "r", match: .init(dirName: "node_modules"),
                 require: .init(siblings: [".DS_Store"]), action: .delete)
         ]
+        try box.ageDirectories()
         let activity = ProjectActivity.measure(
             directory: box.path("app"), rules: RuleIndex(rules), activeSince: box.now)
 
-        #expect(activity.newest == nil)
+        // Only the folders' own dates are left: the files here are all newer.
+        #expect(try #require(activity.newest) < box.now.addingTimeInterval(-99 * 86_400))
     }
 }

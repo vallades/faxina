@@ -44,7 +44,8 @@ private struct ApplySandbox {
 
     /// Taken after the files exist, as a real plan is.
     func plan(roots: [String] = ["work"]) async throws -> Plan {
-        try await DependencyScanner(config: config(roots: roots)).scan()
+        try scan.ageDirectories()
+        return try await DependencyScanner(config: config(roots: roots)).scan()
     }
 
     func applier(roots: [String] = ["work"], protected: [String] = []) -> Applier {
@@ -74,7 +75,7 @@ private struct ApplySandbox {
         #expect(box.exists(modules), "reviewing changes nothing")
         #expect(try box.history.entries().isEmpty)
 
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         #expect(results.map(\.outcome) == [.deleted])
         #expect(!box.exists(modules))
@@ -93,7 +94,7 @@ private struct ApplySandbox {
         let applier = box.applier()
         let review = try await applier.review(box.plan())
         #expect(review.items.map(\.action) == [.trash, .trash])
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         for result in results {
             guard case .trashed(let destination?) = result.outcome else {
@@ -182,7 +183,7 @@ private struct ApplySandbox {
         #expect(review.items.count == 1)
         try box.scan.file(modules + "/dep/late.js", "new")
 
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         guard case .refused = results.first?.outcome else {
             Issue.record("\(results)")
@@ -201,7 +202,7 @@ private struct ApplySandbox {
         #expect(review.items.count == 1)
         try box.scan.git("work/app", "add", "-f", "node_modules/dep/index.js")
 
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         guard case .refused = results.first?.outcome else {
             Issue.record("\(results)")
@@ -254,7 +255,7 @@ private struct ApplySandbox {
 
         try FileManager.default.moveItem(atPath: box.path(modules), toPath: box.path("moved"))
         try box.scan.link(modules, to: "outside")
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         guard case .refused = results.first?.outcome else {
             Issue.record("\(results)")
@@ -273,7 +274,7 @@ private struct ApplySandbox {
         // The very same folder, now reached through a link.
         try FileManager.default.moveItem(atPath: box.path("work/app"), toPath: box.path("elsewhere"))
         try box.scan.link("work/app", to: "elsewhere")
-        let results = try applier.apply(review)
+        let results = try await applier.apply(review)
 
         guard case .refused = results.first?.outcome else {
             Issue.record("\(results)")
@@ -313,23 +314,69 @@ private struct ApplySandbox {
         let applier = box.applier()
         let review = try await applier.review(box.plan())
 
-        #expect(throws: ApplyError.self) { try applier.apply(review) }
+        await #expect(throws: ApplyError.self) { try await applier.apply(review) }
         #expect(box.exists(modules + "/dep/index.js"))
     }
 
-    @Test func oldConfirmationsAndFuturePlansAreRefused() async throws {
+    @Test func aHistoryThatStopsWorkingStillSaysWhatWasDone() async throws {
+        let box = try ApplySandbox()
+        defer { box.remove() }
+        try box.scan.npmProject("work/loose")
+        try box.scan.npmProject("work/other")
+        let history = box.history.fileURL
+        let trash = URL(fileURLWithPath: box.path("trash"), isDirectory: true)
+        // The history breaks between acting and recording the result.
+        let applier = Applier(
+            config: box.config(), history: box.history,
+            remover: Remover(trash: { url in
+                let destination = trash.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.moveItem(at: url, to: destination)
+                try FileManager.default.removeItem(at: history)
+                try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+                return destination
+            }))
+        let review = try await applier.review(box.plan())
+        #expect(review.items.count == 2)
+
+        await #expect {
+            try await applier.apply(review)
+        } throws: { error in
+            guard case ApplyError.historyUnavailable(_, let done) = error, done.count == 1,
+                case .trashed = done[0].outcome
+            else { return false }
+            return true
+        }
+        let left = ["work/loose/node_modules", "work/other/node_modules"].filter(box.exists)
+        #expect(left.count == 1, "the second folder is not touched")
+    }
+
+    @Test func aPlanFromTheFutureIsRefused() async throws {
+        let box = try ApplySandbox()
+        defer { box.remove() }
+        try box.repositoryProject()
+        var plan = try await box.plan()
+        plan.createdAt = Date().addingTimeInterval(3600)
+
+        let applier = box.applier()
+        await #expect(throws: ApplyError.planFromTheFuture) { try await applier.review(plan) }
+        #expect(box.exists(modules))
+    }
+
+    @Test func theLockfileRemovedWhileConfirmingIsNoticed() async throws {
         let box = try ApplySandbox()
         defer { box.remove() }
         try box.repositoryProject()
         let applier = box.applier()
-        var plan = try await box.plan()
-        let review = try await applier.review(plan)
+        let review = try await applier.review(box.plan())
+        #expect(review.items.map(\.action) == [.delete])
+        try FileManager.default.removeItem(atPath: box.path("work/app/package-lock.json"))
 
-        #expect(throws: ApplyError.staleReview) {
-            try applier.apply(review, now: review.reviewedAt.addingTimeInterval(Applier.reviewLifetime + 1))
+        let results = try await applier.apply(review)
+
+        guard case .refused = results.first?.outcome else {
+            Issue.record("\(results)")
+            return
         }
-        plan.createdAt = Date().addingTimeInterval(3600)
-        await #expect(throws: ApplyError.planFromTheFuture) { try await applier.review(plan) }
-        #expect(box.exists(modules))
+        #expect(box.exists(modules + "/dep/index.js"))
     }
 }

@@ -43,7 +43,7 @@
         "lockfiles": ["uv.lock", "poetry.lock"],
         "gitIgnored": true
       },
-      "action": "delete",
+      "action": "trash",
       "regenerate": "recriar o ambiente virtual"
     },
     {
@@ -54,7 +54,7 @@
         "lockfiles": ["uv.lock", "poetry.lock"],
         "gitIgnored": true
       },
-      "action": "delete",
+      "action": "trash",
       "regenerate": "recriar o ambiente virtual"
     },
     {

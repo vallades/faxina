@@ -50,52 +50,98 @@ public struct Remover: Sendable {
 
     /// Read only. Walks without following links and throws if a volume is mounted
     /// inside, if anything changed after `changedAfter`, or if something cannot be read.
+    /// With `forDeletion`, also if something inside could not be deleted, which is
+    /// better learned before half of the folder is gone.
     ///
     /// A file with several hard links is judged by its modification time: its change
     /// time also moves when a link is added or removed anywhere else, as package
     /// stores do all the time. Additions and renames inside the folder still show in
     /// the change time of the folder that holds them.
-    public func inspect(_ path: String, expecting: FileIdentity, changedAfter: Date) throws {
+    public func inspect(
+        _ path: String, expecting: FileIdentity, changedAfter: Date, forDeletion: Bool = false
+    ) throws {
         try Self.withoutDownloads {
             try OpenFolder.with(path, expecting: expecting) { folder in
-                try folder.walk(visit: { _, _, info in
-                    let shared = !OpenFolder.isDirectory(info) && info.st_nlink > 1
-                    let time = shared ? info.st_mtimespec : info.st_ctimespec
-                    if OpenFolder.date(time) > changedAfter { throw RemoverError.changed(path) }
-                })
+                try Self.examine(folder, changedAfter: changedAfter, forDeletion: forDeletion)
                 try folder.verify(expecting)
             }
         }
     }
 
-    /// Removes permanently, after checking the identity again.
-    public func delete(_ path: String, expecting: FileIdentity) throws {
+    /// Removes permanently, after checking everything again.
+    public func delete(_ path: String, expecting: FileIdentity, changedAfter: Date? = nil) throws {
         try Self.withoutDownloads {
             try OpenFolder.with(path, expecting: expecting) { folder in
-                // Nothing is removed until the whole tree was seen to be readable and
-                // free of mounted volumes.
-                try folder.walk(visit: { _, _, _ in })
+                // Nothing is removed until the whole tree was seen to be readable,
+                // free of mounted volumes, unchanged and removable.
+                try Self.examine(folder, changedAfter: changedAfter, forDeletion: true)
                 try folder.verify(expecting)
                 try remove(folder)
             }
         }
     }
 
-    /// Moves to the Trash, after checking the identity again.
-    public func moveToTrash(_ path: String, expecting: FileIdentity) throws -> URL? {
+    /// Moves to the Trash, after checking everything again.
+    public func moveToTrash(_ path: String, expecting: FileIdentity, changedAfter: Date? = nil) throws -> URL? {
         try Self.withoutDownloads {
             // Emptying the Trash must not reach into a mounted volume.
-            try OpenFolder.with(path, expecting: expecting) { try $0.walk(visit: { _, _, _ in }) }
+            try OpenFolder.with(path, expecting: expecting) {
+                try Self.examine($0, changedAfter: changedAfter, forDeletion: false)
+            }
             // The closure takes a path: resolve it once more, as close to the call as possible.
             try OpenFolder.with(path, expecting: expecting) { _ in }
         }
+        let destination: URL?
         do {
-            return try trash(URL(fileURLWithPath: path, isDirectory: true))
+            destination = try trash(URL(fileURLWithPath: path, isDirectory: true))
         } catch let error as RemoverError {
             throw error
         } catch {
             throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
         }
+        // A folder swapped in at the last instant would show here. The Trash may
+        // not be readable, and then there is nothing to compare.
+        if let destination, case .success(let arrived) = SafetyFS.lstat(destination.path),
+           arrived.id.device != expecting.device || arrived.id.inode != expecting.inode
+        {
+            throw RemoverError.failed(
+                path: path, detail: "o que chegou à Lixeira não é a pasta conferida, confira lá", partial: true)
+        }
+        return destination
+    }
+
+    /// Flags that stop a removal: locked in Finder, or append only.
+    private static let lockedFlags = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
+
+    private static func examine(_ folder: OpenFolder, changedAfter: Date?, forDeletion: Bool) throws {
+        let path = folder.path
+        func refuse(_ detail: String) -> RemoverError {
+            .failed(path: path, detail: detail, partial: false)
+        }
+        /// A folder that cannot be written to keeps everything it holds.
+        func checkRemovable(_ info: stat, _ name: [CChar], in directory: Int32) throws {
+            guard info.st_flags & lockedFlags == 0 else { throw refuse("há um item bloqueado dentro da pasta") }
+            // One that cannot even be read fails in the walk, for every operation.
+            if OpenFolder.isDirectory(info), faccessat(directory, name, R_OK | X_OK, 0) == 0,
+               faccessat(directory, name, W_OK, 0) != 0
+            {
+                throw refuse("sem permissão para remover o conteúdo de uma pasta")
+            }
+        }
+
+        if forDeletion {
+            var target = stat()
+            guard fstat(folder.descriptor, &target) == 0 else { throw OpenFolder.error(errno, path) }
+            try checkRemovable(target, folder.name, in: folder.parent)
+        }
+        try folder.walk(visit: { directory, entry, info in
+            if let changedAfter {
+                let shared = !OpenFolder.isDirectory(info) && info.st_nlink > 1
+                let time = shared ? info.st_mtimespec : info.st_ctimespec
+                if OpenFolder.date(time) > changedAfter { throw RemoverError.changed(path) }
+            }
+            if forDeletion { try checkRemovable(info, entry.name, in: directory) }
+        })
     }
 
     private func remove(_ folder: OpenFolder) throws {

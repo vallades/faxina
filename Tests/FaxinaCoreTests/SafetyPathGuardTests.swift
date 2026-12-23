@@ -72,6 +72,14 @@ private struct Layout {
         #expect(verdict(layout.guardian(roots: [physicalRoot]), linkedModules) == .allowed)
     }
 
+    @Test func everyHopOfAProtectedLinkChainCounts() throws {
+        let layout = try Layout()
+        let outside = try layout.sandbox.directory("outside")
+        let hop = try layout.sandbox.link("root/app/node_modules/hop", to: outside)
+        let keep = try layout.sandbox.link("keep", to: hop)
+        #expect(verdict(layout.guardian(protecting: [keep]), layout.modules) == .protected)
+    }
+
     @Test func toleratesRootConfiguredAsLink() throws {
         let layout = try Layout()
         let alias = try layout.sandbox.link("alias", to: layout.root)

@@ -50,8 +50,12 @@ struct ApplyCommand: AsyncParsableCommand {
         print(Report.review(review, dryRun: dryRun))
         if dryRun || review.items.isEmpty { return }
 
-        print("\nDigite \(Self.confirmation) para confirmar: ", terminator: "")
+        // Restated next to the prompt: a long list may have scrolled away.
+        print("\n" + Report.totals(review))
+        print("Digite \(Self.confirmation) para confirmar: ", terminator: "")
         fflush(stdout)
+        // Nothing typed before the question was asked counts as an answer.
+        tcflush(STDIN_FILENO, TCIFLUSH)
         guard readLine()?.trimmingCharacters(in: .whitespaces) == Self.confirmation else {
             print("Cancelado. Nada foi alterado.")
             throw ExitCode.failure
@@ -59,9 +63,10 @@ struct ApplyCommand: AsyncParsableCommand {
 
         let results: [ApplyResult]
         do {
-            results = try applier.apply(review, progress: { progress.show($0) })
+            results = try await applier.apply(review, progress: { progress.show($0) })
         } catch {
             progress.finish()
+            if case ApplyError.historyUnavailable(_, let done) = error { print(Report.results(done)) }
             throw error
         }
         progress.finish()

@@ -16,9 +16,7 @@ public struct Refusal: Sendable, Equatable {
 }
 
 public struct Review: Sendable, Equatable {
-    public var planID: String
-    public var planDate: Date
-    public var reviewedAt: Date
+    public var plan: Plan
     public var items: [ApplyItem]
     public var refused: [Refusal]
 }
@@ -40,16 +38,14 @@ public struct ApplyResult: Sendable, Equatable {
 
 public enum ApplyError: Error, Equatable, Sendable, LocalizedError {
     case planFromTheFuture
-    case staleReview
-    case historyUnavailable(String)
+    /// `done` is what had already been acted on when the history stopped working.
+    case historyUnavailable(String, done: [ApplyResult])
 
     public var errorDescription: String? {
         switch self {
         case .planFromTheFuture:
             "O plano tem uma data no futuro. Rode `faxina scan` de novo."
-        case .staleReview:
-            "A confirmação demorou demais e o disco pode ter mudado. Rode o `apply` de novo."
-        case .historyUnavailable(let detail):
+        case .historyUnavailable(let detail, _):
             "Não foi possível gravar o histórico, então nada mais foi removido: \(detail)"
         }
     }
@@ -61,9 +57,6 @@ public enum ApplyError: Error, Equatable, Sendable, LocalizedError {
 /// a folder is acted on when the plan lists it **and** a scan made right now,
 /// with the configuration in effect, proposes it too.
 public struct Applier: Sendable {
-    /// How long a review may wait for confirmation.
-    public static let reviewLifetime: TimeInterval = 5 * 60
-
     public let config: Config
 
     private let history: HistoryStore
@@ -117,7 +110,9 @@ public struct Applier: Sendable {
                 continue
             }
             do {
-                try remover.inspect(current.path, expecting: planned.identity, changedAfter: plan.createdAt)
+                try remover.inspect(
+                    current.path, expecting: planned.identity, changedAfter: plan.createdAt,
+                    forDeletion: action == .delete)
                 if let reason = Self.busy(try processes.get(), current) {
                     refuse(reason)
                     continue
@@ -132,7 +127,7 @@ public struct Applier: Sendable {
         }
 
         return Review(
-            planID: plan.id, planDate: plan.createdAt, reviewedAt: now,
+            plan: plan,
             items: items.sorted {
                 $0.candidate.realSize != $1.candidate.realSize
                     ? $0.candidate.realSize > $1.candidate.realSize : $0.candidate.path < $1.candidate.path
@@ -140,23 +135,37 @@ public struct Applier: Sendable {
             refused: refused)
     }
 
-    /// Acts on a confirmed review, checking each folder again right before.
+    /// Acts on a confirmed review. Time may have passed at the prompt, so
+    /// everything is reviewed once more, scan included, and each folder is checked
+    /// again right before it is removed. Only what was confirmed is touched, never
+    /// more destructively than what was shown.
     /// Throws when it cannot go on; what was done until then is in the history.
     public func apply(
-        _ review: Review, now: Date = Date(), progress: (@Sendable (String) -> Void)? = nil
-    ) throws -> [ApplyResult] {
-        guard now.timeIntervalSince(review.reviewedAt) <= Self.reviewLifetime else {
-            throw ApplyError.staleReview
-        }
+        _ confirmed: Review, progress: (@Sendable (String) -> Void)? = nil
+    ) async throws -> [ApplyResult] {
+        let latest = try await review(confirmed.plan, progress: progress)
+        let stillThere = Dictionary(latest.items.map { ($0.candidate.path, $0) }, uniquingKeysWith: { first, _ in first })
+
         var results: [ApplyResult] = []
-        for (index, item) in review.items.enumerated() {
-            progress?("Removendo \(index + 1)/\(review.items.count): \(item.candidate.path)")
-            results.append(ApplyResult(item: item, outcome: try act(on: item, review: review)))
+        for (index, shown) in confirmed.items.enumerated() {
+            progress?("Removendo \(index + 1)/\(confirmed.items.count): \(shown.candidate.path)")
+            guard var item = stillThere[shown.candidate.path], item.candidate.identity == shown.candidate.identity else {
+                let reason = latest.refused.first { $0.path == shown.candidate.path }?.reason
+                results.append(ApplyResult(item: shown, outcome: .refused(reason ?? "Mudou desde a confirmação.")))
+                continue
+            }
+            if shown.action == .trash { item.action = .trash }
+            do {
+                results.append(ApplyResult(item: item, outcome: try act(on: item, plan: confirmed.plan)))
+            } catch let failure as HistoryFailure {
+                if let outcome = failure.outcome { results.append(ApplyResult(item: item, outcome: outcome)) }
+                throw ApplyError.historyUnavailable(failure.detail, done: results)
+            }
         }
         return results
     }
 
-    private func act(on item: ApplyItem, review: Review) throws -> ApplyResult.Outcome {
+    private func act(on item: ApplyItem, plan: Plan) throws -> ApplyResult.Outcome {
         let candidate = item.candidate
         let url = URL(fileURLWithPath: candidate.path, isDirectory: false)
         var action = item.action
@@ -189,24 +198,27 @@ public struct Applier: Sendable {
         do {
             if let reason = Self.busy(try inUse.snapshot(), candidate) { return .refused(reason) }
             // Last, so that as little time as possible passes before acting.
-            try remover.inspect(candidate.path, expecting: candidate.identity, changedAfter: review.planDate)
+            try remover.inspect(
+                candidate.path, expecting: candidate.identity, changedAfter: plan.createdAt,
+                forDeletion: action == .delete)
         } catch {
             return .refused(Self.describe(error))
         }
 
         var entry = HistoryEntry(
-            date: Date(), operationID: UUID().uuidString, planID: review.planID, ruleID: candidate.ruleID,
+            date: Date(), operationID: UUID().uuidString, planID: plan.id, ruleID: candidate.ruleID,
             path: candidate.path, action: action, size: candidate.realSize, outcome: .started)
-        try record(entry)
+        try record(entry, after: nil)
 
         let outcome: ApplyResult.Outcome
         do {
             if action == .delete {
-                try remover.delete(candidate.path, expecting: candidate.identity)
+                try remover.delete(candidate.path, expecting: candidate.identity, changedAfter: plan.createdAt)
                 entry.outcome = .deleted
                 outcome = .deleted
             } else {
-                let destination = try remover.moveToTrash(candidate.path, expecting: candidate.identity)
+                let destination = try remover.moveToTrash(
+                    candidate.path, expecting: candidate.identity, changedAfter: plan.createdAt)
                 entry.outcome = .trashed
                 entry.trashPath = destination?.path
                 outcome = .trashed(destination?.path)
@@ -223,21 +235,27 @@ public struct Applier: Sendable {
             entry.detail = message
         }
         entry.date = Date()
-        try record(entry)
+        try record(entry, after: outcome)
         return outcome
     }
 
-    private func record(_ entry: HistoryEntry) throws {
+    private struct HistoryFailure: Error {
+        var detail: String
+        /// What had just happened to the folder, if anything had.
+        var outcome: ApplyResult.Outcome?
+    }
+
+    private func record(_ entry: HistoryEntry, after outcome: ApplyResult.Outcome?) throws {
         do {
             try history.append(entry)
         } catch {
-            throw ApplyError.historyUnavailable(SystemMessage.describe(error))
+            throw HistoryFailure(detail: Self.describe(error), outcome: outcome)
         }
     }
 
     /// Deleting for good needs both the plan and the current scan to call it
     /// safe; everything else goes to the Trash.
-    static func action(planned: Candidate, current: Candidate) -> ActionKind? {
+    public static func action(planned: Candidate, current: Candidate) -> ActionKind? {
         let removals: Set<ActionKind> = [.delete, .trash]
         guard removals.contains(planned.action), removals.contains(current.action) else { return nil }
         let certain = planned.action == .delete && current.action == .delete
@@ -246,7 +264,8 @@ public struct Applier: Sendable {
     }
 
     private static func busy(_ processes: InUseSnapshot, _ candidate: Candidate) -> String? {
-        guard let process = processes.users(of: candidate.path, project: candidate.projectPath).first else {
+        let project = ProjectRelations().repository(of: candidate.projectPath) ?? candidate.projectPath
+        guard let process = processes.users(of: candidate.path, project: project).first else {
             return nil
         }
         return "Em uso pelo processo \(process.command) (pid \(process.pid)). Feche-o e tente de novo."
