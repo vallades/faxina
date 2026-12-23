@@ -338,6 +338,22 @@ private func identity(of path: String) throws -> String {
         #expect(found?.path == deepest)
     }
 
+    /// What is left of a path cut short may still lead to the file through a
+    /// link, as `/var/…` does for `/private/var/…`.
+    @Test func aNameThatReachesTheFileByAnotherRouteStillCounts() throws {
+        let sandbox = try SafetySandbox()
+        let path = try longFile(sandbox)
+        let root = try #require(SafetyFS.realPath(sandbox.url.path))
+        let alias = try sandbox.link("alias", to: URL(fileURLWithPath: root))
+        let name = root + "/alias" + String(path.dropFirst(root.count))
+        #expect(FileManager.default.fileExists(atPath: alias.path))
+
+        let listing = caller() + process(1001, "long", record("3", name, identity: try identity(of: path)))
+        let found = try snapshot(listing).users(of: path, project: path)
+
+        #expect(found == [OpenProcess(pid: 1001, command: "long", path: path)])
+    }
+
     @Test(arguments: [
         "",
         "not lsof output",

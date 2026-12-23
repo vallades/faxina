@@ -209,10 +209,11 @@ public struct InUseGuard: Sendable {
             guard let finished = record else { return }
             record = nil
             // Sockets, pipes and the like have no path.
-            guard var name = finished.name, !processes.isEmpty else { return }
+            guard let name = finished.name, !processes.isEmpty else { return }
+            var names = [name]
             if name.count >= longPath, name.first == UInt8(ascii: "/") || finished.inode != nil {
-                switch fullName(name, of: finished) {
-                case .found(let full): name = full
+                switch fullNames(name, of: finished) {
+                case .found(let found): names = found
                 // Removing a folder cannot touch a file that is already gone.
                 case .deleted: return
                 case .unknown:
@@ -222,17 +223,17 @@ public struct InUseGuard: Sendable {
                             + "longo demais para ser conferido")
                 }
             }
-            guard name.first == UInt8(ascii: "/") else { return }
-
-            let spellings = known[name] ?? withoutNotes(name).map { bytes in
-                let path = String(decoding: bytes, as: UTF8.self)
-                return (path, InUseSnapshot.comparable(SafetyFS.split(path)))
-            }
-            known[name] = spellings
             let isWorkingDirectory = finished.descriptor.elementsEqual("cwd".utf8)
-            for (path, components) in spellings {
-                processes[processes.count - 1].files.append(InUseSnapshot.File(
-                    path: path, components: components, isWorkingDirectory: isWorkingDirectory))
+            for name in names where name.first == UInt8(ascii: "/") {
+                let spellings = known[name] ?? withoutNotes(name).map { bytes in
+                    let path = String(decoding: bytes, as: UTF8.self)
+                    return (path, InUseSnapshot.comparable(SafetyFS.split(path)))
+                }
+                known[name] = spellings
+                for (path, components) in spellings {
+                    processes[processes.count - 1].files.append(InUseSnapshot.File(
+                        path: path, components: components, isWorkingDirectory: isWorkingDirectory))
+                }
             }
         }
 
@@ -325,29 +326,39 @@ public struct InUseGuard: Sendable {
     }
 
     private enum FullName {
-        case found([UInt8])
+        /// Every name the file may go by.
+        case found([[UInt8]])
         case deleted
         case unknown
     }
 
     /// The whole path of a file whose reported name may have lost its start.
-    private static func fullName(_ name: [UInt8], of record: Record) -> FullName {
+    ///
+    /// A name cut short can still reach the file by another route (`/var/…` is
+    /// what is left of `/private/var/…`), so reaching it proves nothing about
+    /// which folder holds it: the kernel is asked as well, and both names count.
+    private static func fullNames(_ name: [UInt8], of record: Record) -> FullName {
         guard let device = record.device, let inode = record.inode else { return .unknown }
-        if case .success(let info) = SafetyFS.lstat(String(decoding: name, as: UTF8.self)),
-           info.id.inode == inode,
-           UInt32(truncatingIfNeeded: info.id.device) == UInt32(truncatingIfNeeded: device) {
-            return .found(name)
-        }
-        // Ask the kernel by identity; unlike lsof, this takes a large buffer.
+        // By identity; unlike lsof, this takes a large buffer.
         var volume = fsid_t()
         volume.val.0 = Int32(truncatingIfNeeded: device)
         var buffer = [CChar](repeating: 0, count: 8192)
+        var kernel: [UInt8]?
         if fsgetpath(&buffer, buffer.count, &volume, inode) > 0 {
-            return .found(buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) })
+            kernel = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
         }
+        let failure = errno
+        // The reported name is kept when it leads to the file: with several hard
+        // links, the kernel may answer with a different one.
+        if case .success(let info) = SafetyFS.lstat(String(decoding: name, as: UTF8.self)),
+           info.id.inode == inode,
+           UInt32(truncatingIfNeeded: info.id.device) == UInt32(truncatingIfNeeded: device) {
+            return .found(kernel.map { $0 == name ? [name] : [$0, name] } ?? [name])
+        }
+        if let kernel { return .found([kernel]) }
         // "No such file" is only believed from a volume that does answer: its
         // root (inode 2) has to be found.
-        guard errno == ENOENT, fsgetpath(&buffer, buffer.count, &volume, 2) > 0 else { return .unknown }
+        guard failure == ENOENT, fsgetpath(&buffer, buffer.count, &volume, 2) > 0 else { return .unknown }
         return .deleted
     }
 }
