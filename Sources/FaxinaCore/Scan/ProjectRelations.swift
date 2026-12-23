@@ -41,15 +41,106 @@ struct ProjectRelations: Sendable {
         return unit
     }
 
-    /// Last commit, checkout, merge or reset, in this checkout or in a linked
-    /// worktree. It catches work that leaves no newer file behind.
+    /// Every folder where a repository is being worked on: `repository` itself,
+    /// the main checkout, the linked worktrees and those of its submodules.
+    /// Uncommitted work in any of them is work on the project.
+    func checkouts(of repository: String) -> Checkouts {
+        var found = Checkouts(folders: [repository])
+        guard let gitDirectory = Self.gitDirectory(of: repository),
+              let resolved = FileSystem.realPath(gitDirectory),
+              let common = Self.commonDirectory(of: resolved)
+        else {
+            found.errors += 1
+            return found
+        }
+        // A linked worktree: the main checkout is somewhere else.
+        if common != resolved { addMainCheckout(of: common, to: &found) }
+        addLinkedWorktrees(of: common, to: &found)
+        addSubmoduleWorktrees(under: FileSystem.join(common, "modules"), to: &found)
+        return found
+    }
+
+    private func addMainCheckout(of common: String, to found: inout Checkouts) {
+        if Self.coreSetting("bare", in: common)?.lowercased() == "true" { return }
+        if let worktree = Self.coreSetting("worktree", in: common) {
+            // Submodules say where their checkout is.
+            add(Self.absolute(worktree, from: common), to: &found)
+        } else if (common as NSString).lastPathComponent == ".git" {
+            add(FileSystem.parent(of: common), to: &found)
+        } else {
+            // A separate git directory does not record its main checkout.
+            found.errors += 1
+        }
+    }
+
+    private func addLinkedWorktrees(of gitDirectory: String, to found: inout Checkouts) {
+        let worktrees = FileSystem.join(gitDirectory, "worktrees")
+        for entry in Self.subfolders(of: worktrees, errors: &found.errors) {
+            let record = FileSystem.join(worktrees, entry)
+            let pointer = FileSystem.join(record, "gitdir")
+            // Holds the path of the `.git` file of the worktree, maybe relative.
+            guard FileSystem.isFile(pointer),
+                  let text = try? String(contentsOfFile: pointer, encoding: .utf8),
+                  case let marker = text.trimmingCharacters(in: .newlines),
+                  (marker as NSString).lastPathComponent == ".git"
+            else {
+                found.errors += 1
+                continue
+            }
+            // A locked worktree may be on a drive that is not mounted right now.
+            add(
+                FileSystem.parent(of: Self.absolute(marker, from: record)), to: &found,
+                missingIsError: FileSystem.exists(FileSystem.join(record, "locked")),
+                needsMarker: true)
+        }
+    }
+
+    /// Submodules keep their git directories under `modules`, nested as their
+    /// paths are, and may have linked worktrees of their own.
+    private func addSubmoduleWorktrees(under modules: String, to found: inout Checkouts) {
+        for name in Self.subfolders(of: modules, errors: &found.errors) {
+            let directory = FileSystem.join(modules, name)
+            if FileSystem.isFile(FileSystem.join(directory, "HEAD")) {
+                addLinkedWorktrees(of: directory, to: &found)
+                addSubmoduleWorktrees(under: FileSystem.join(directory, "modules"), to: &found)
+            } else {
+                addSubmoduleWorktrees(under: directory, to: &found)
+            }
+        }
+    }
+
+    /// A folder that is gone (a prunable worktree) has nothing to say. One that
+    /// is there and cannot be looked into counts as an error.
+    private func add(
+        _ folder: String, to found: inout Checkouts, missingIsError: Bool = false, needsMarker: Bool = false
+    ) {
+        var info = stat()
+        guard lstat(folder, &info) == 0 else {
+            if missingIsError || (errno != ENOENT && errno != ENOTDIR) { found.errors += 1 }
+            return
+        }
+        // Links are not followed, and walking the home folder would say nothing.
+        guard FileSystem.Kind(mode: info.st_mode) == .directory,
+              let path = FileSystem.realPath(folder), !isHomeOrAbove(path)
+        else {
+            found.errors += 1
+            return
+        }
+        // Still walked without its `.git`, but it may not be all there is.
+        if needsMarker, !FileSystem.exists(FileSystem.join(path, ".git")) { found.errors += 1 }
+        if !found.folders.contains(path) { found.folders.append(path) }
+    }
+
+    /// Last commit, checkout, merge or reset, in this checkout, the main one or a
+    /// linked worktree. It catches work that leaves no newer file behind.
     static func lastGitOperation(in repository: String) -> Date? {
         guard let gitDirectory = gitDirectory(of: repository) else { return nil }
-        var directories = [gitDirectory]
-        let worktrees = FileSystem.join(gitDirectory, "worktrees")
-        if case .success(let listing) = FileSystem.list(worktrees) {
-            directories += listing.entries.map { FileSystem.join(worktrees, $0.name) }
-        }
+        let common = commonDirectory(of: gitDirectory) ?? gitDirectory
+        var ignored = 0
+        let worktrees = FileSystem.join(common, "worktrees")
+        let directories =
+            [gitDirectory, common]
+            + subfolders(of: worktrees, errors: &ignored).map { FileSystem.join(worktrees, $0) }
         return directories
             .compactMap { FileSystem.modificationDate(FileSystem.join($0, "logs/HEAD")) }
             .max()
@@ -72,10 +163,76 @@ struct ProjectRelations: Sendable {
         return target.hasPrefix("/") ? target : FileSystem.join(repository, target)
     }
 
-    private static func isSubmodule(_ repository: String) -> Bool {
-        !FileSystem.isDirectory(FileSystem.join(repository, ".git"))
-            && gitDirectory(of: repository)?.contains("/.git/modules/") == true
+    /// The git directory shared by all checkouts: a linked worktree names it in
+    /// `commondir`. `nil` when it is named there but cannot be found.
+    private static func commonDirectory(of gitDirectory: String) -> String? {
+        let pointer = FileSystem.join(gitDirectory, "commondir")
+        guard FileSystem.exists(pointer) else {
+            return FileSystem.isDirectory(gitDirectory) ? gitDirectory : nil
+        }
+        guard FileSystem.isFile(pointer),
+              let text = try? String(contentsOfFile: pointer, encoding: .utf8)
+        else { return nil }
+        return FileSystem.realPath(absolute(text.trimmingCharacters(in: .newlines), from: gitDirectory))
     }
+
+    private static func absolute(_ path: String, from directory: String) -> String {
+        path.hasPrefix("/") ? path : FileSystem.join(directory, path)
+    }
+
+    /// Folders directly inside `directory`, which may well not exist.
+    private static func subfolders(of directory: String, errors: inout Int) -> [String] {
+        switch FileSystem.list(directory) {
+        case .success(let listing):
+            errors += listing.errors
+            // A link is not followed, so what it stands for stays unknown.
+            errors += listing.entries.count { $0.kind == .symbolicLink }
+            return listing.entries.filter { $0.kind == .directory }.map(\.name)
+        case .failure(.vanished):
+            return []
+        case .failure(.unreadable):
+            errors += 1
+            return []
+        }
+    }
+
+    /// A value of the `[core]` section of the configuration, as Git writes it.
+    private static func coreSetting(_ key: String, in gitDirectory: String) -> String? {
+        let config = FileSystem.join(gitDirectory, "config")
+        guard FileSystem.isFile(config), let text = try? String(contentsOfFile: config, encoding: .utf8)
+        else { return nil }
+        var inCore = false
+        var value: String?
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") {
+                inCore = line.lowercased().hasPrefix("[core]")
+                continue
+            }
+            let parts = line.split(separator: "=", maxSplits: 1)
+            guard inCore, parts.count == 2,
+                  parts[0].trimmingCharacters(in: .whitespaces).lowercased() == key
+            else { continue }
+            value = parts[1].trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        }
+        return value
+    }
+
+    /// Its git directory is under `modules` of the superproject's, which is
+    /// `.git` or, in a linked worktree of the superproject, `.git/worktrees/<name>`.
+    private static func isSubmodule(_ repository: String) -> Bool {
+        guard !FileSystem.isDirectory(FileSystem.join(repository, ".git")),
+              let gitDirectory = gitDirectory(of: repository)
+        else { return false }
+        return gitDirectory.contains(/\/\.git\/(worktrees\/[^\/]+\/)?modules\//)
+    }
+}
+
+/// The folders of one repository that hold work, and how many could not be checked.
+struct Checkouts: Sendable {
+    var folders: [String]
+    var errors = 0
 }
 
 /// Workspace declarations of npm/Yarn/Bun, pnpm and uv. Only what is needed to

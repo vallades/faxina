@@ -200,15 +200,28 @@ extension DependencyScanner {
         let rules = RuleIndex(config.rules)
         let repositories = relations
         let paths = projects.sorted()
+        // In a repository, work in any checkout keeps the folders of all of them.
+        let checkouts = paths.map { path in
+            repositories.repository(of: path) == path
+                ? repositories.checkouts(of: path) : Checkouts(folders: [path])
+        }
+        // Each folder is walked once, however many projects share it.
+        let folders = Set(checkouts.flatMap(\.folders)).sorted()
         progress.resetSteps()
-        let results = parallelMap(paths) { path in
-            var activity = ProjectActivity.measure(directory: path, rules: rules, activeSince: cutoff)
-            if let newest = activity.newest, repositories.repository(of: path) == path,
-               let operation = ProjectRelations.lastGitOperation(in: path)
-            {
-                activity.newest = max(newest, operation)
+        let measured = parallelMap(folders) { folder in
+            let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff)
+            progress.step(total: folders.count) { "Atividade \($0)/\($1): \(folder)" }
+            return activity
+        }
+        let walked = Dictionary(uniqueKeysWithValues: zip(folders, measured))
+
+        let results = zip(paths, checkouts).map { path, checkouts in
+            var activity = ProjectActivity.combine(
+                checkouts.folders.compactMap { walked[$0] }, errors: checkouts.errors)
+            if let newest = activity.newest, repositories.repository(of: path) == path {
+                let operations = checkouts.folders.compactMap(ProjectRelations.lastGitOperation)
+                activity.newest = max(newest, operations.max() ?? newest)
             }
-            progress.step(total: paths.count) { "Atividade \($0)/\($1): \(path)" }
             return activity
         }
         return Dictionary(uniqueKeysWithValues: zip(paths, results))

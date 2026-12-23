@@ -8,6 +8,14 @@ struct ProjectActivity: Sendable {
     /// Folders or entries that could not be read.
     var errors: Int
 
+    /// The activity of a project spread over several folders: the newest of all.
+    /// `errors` adds what could not even be walked.
+    static func combine(_ parts: [ProjectActivity], errors: Int) -> ProjectActivity {
+        ProjectActivity(
+            newest: parts.compactMap(\.newest).max(),
+            errors: parts.reduce(errors) { $0 + $1.errors })
+    }
+
     /// - Parameters:
     ///   - rules: folders a rule matches are generated and say nothing about the
     ///     user's work. A folder that only shares a rule's name is looked into.
