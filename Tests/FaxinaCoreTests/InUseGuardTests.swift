@@ -36,13 +36,16 @@ private final class Child {
     }
 
     /// A snapshot taken once the child shows up as a user of `folder`: it needs
-    /// a moment to open its files. Gives the last one after ten seconds.
-    func snapshot(using folder: String) throws -> (InUseSnapshot, OpenProcess?) {
+    /// a moment to open its files, or to get where `ready` expects it. Gives the
+    /// last one after ten seconds.
+    func snapshot(
+        using folder: String, ready: (OpenProcess) -> Bool = { _ in true }
+    ) throws -> (InUseSnapshot, OpenProcess?) {
         let deadline = Date().addingTimeInterval(10)
         while true {
             let snapshot = try InUseGuard().snapshot()
             let found = snapshot.users(of: folder, project: folder).first { $0.pid == pid }
-            if found != nil || Date() > deadline { return (snapshot, found) }
+            if found.map(ready) == true || Date() > deadline { return (snapshot, found) }
             Thread.sleep(forTimeInterval: 0.1)
         }
     }
@@ -329,8 +332,10 @@ private func identity(of path: String) throws -> String {
         let child = try shell("\(six) cd -P \(segment) || exit 1; done; exec /bin/sleep 60")
         defer { child.stop() }
 
-        let found = try child.snapshot(using: folder).1
-        #expect(found?.path == folder + String(repeating: "/" + segment, count: 6))
+        // The shell shows up in `folder` before it has walked all the way down.
+        let deepest = folder + String(repeating: "/" + segment, count: 6)
+        let found = try child.snapshot(using: folder) { $0.path == deepest }.1
+        #expect(found?.path == deepest)
     }
 
     @Test(arguments: [

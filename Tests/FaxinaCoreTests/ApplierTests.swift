@@ -350,6 +350,27 @@ private struct ApplySandbox {
         #expect(left.count == 1, "the second folder is not touched")
     }
 
+    @Test(arguments: [true, false])
+    func cleaningOneFolderDoesNotMakeTheProjectLookActive(permanently: Bool) async throws {
+        let box = try ApplySandbox()
+        defer { box.remove() }
+        if permanently {
+            try box.repositoryProject()
+        } else {
+            try box.scan.npmProject("work/app")
+        }
+        let applier = box.applier()
+        let plan = try await box.plan()
+        let results = try await applier.apply(try await applier.review(plan))
+        #expect(results.count == 1)
+        // The dependencies come back into another project folder; the one cleaned
+        // above must still count as idle.
+        let activity = ProjectActivity.measure(
+            directory: box.path("work/app"), rules: RuleIndex(ScanSandbox.rules),
+            activeSince: Date().addingTimeInterval(-30 * 86_400))
+        #expect(try #require(activity.newest) < Date().addingTimeInterval(-90 * 86_400))
+    }
+
     @Test func aPlanFromTheFutureIsRefused() async throws {
         let box = try ApplySandbox()
         defer { box.remove() }

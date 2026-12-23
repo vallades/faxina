@@ -395,6 +395,40 @@ private func isPartialFailure(_ error: any Error, partial expected: Bool) -> Boo
         #expect(fixture.exists("tree/a.txt"))
     }
 
+    @Test(arguments: [["chflags", "uchg", "."], ["chflags", "uappnd", "."], ["chmod", "555", "."],
+                      ["chmod", "+a", "everyone deny delete", "tree"]])
+    func aTargetThatCannotBeRemovedIsNotEmptied(command: [String]) throws {
+        let fixture = try Fixture()
+        try fixture.box.file("project/tree/a.txt")
+        /// Runs a system tool on a folder of the sandbox.
+        func run(_ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: arguments[0] == "chmod" ? "/bin/chmod" : "/usr/bin/chflags")
+            process.arguments = arguments.dropFirst().dropLast() + [
+                fixture.path(arguments.last == "." ? "project" : "project/tree")
+            ]
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+        }
+        try run(command)
+        defer {
+            _ = try? run(["chflags", "nouchg,nouappnd", "."])
+            _ = try? run(["chmod", "755", "."])
+            _ = try? run(["chmod", "-N", "tree"])
+        }
+        let (identity, date) = try fixture.snapshot("project/tree")
+        let remover = Remover(trash: noTrash)
+
+        for attempt in [
+            { try remover.inspect(fixture.path("project/tree"), expecting: identity, changedAfter: date, forDeletion: true) },
+            { try remover.delete(fixture.path("project/tree"), expecting: identity) },
+        ] {
+            #expect { try attempt() } throws: { isPartialFailure($0, partial: false) }
+        }
+        #expect(fixture.exists("project/tree/a.txt"))
+    }
+
     @Test func deleteLooksAtChangeTimesAgain() throws {
         let fixture = try Fixture()
         try fixture.box.file("tree/sub/a.txt")

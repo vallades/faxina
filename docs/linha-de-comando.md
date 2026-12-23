@@ -40,7 +40,7 @@ Antes de agir, o `apply` faz um scan novo. Só entra o que o plano lista e o sca
 
 **Apagar de vez** só acontece com o que dá para recriar com segurança (risco baixo). Todo o resto vai para a **Lixeira**, que só libera espaço quando esvaziada. Se a Lixeira falhar, a pasta fica.
 
-Uma pasta com item bloqueado no Finder, ou com subpasta sem permissão de escrita, não é apagada: o `apply` recusa antes de remover o primeiro arquivo.
+Uma pasta que o sistema não deixaria remover por inteiro (item bloqueado no Finder, projeto bloqueado ou somente leitura, permissão negada) não é apagada: o `apply` recusa antes de remover o primeiro arquivo. Remover uma pasta não faz o projeto contar como recente.
 
 ### O que ele não protege
 
@@ -131,7 +131,7 @@ Cada regra:
 ## Proteções do scan
 
 - Uma pasta só entra no plano se o nome bater com uma regra e houver o arquivo de projeto ao lado.
-- Projetos com alterações recentes (menos de `idleDays` dias) ficam de fora. Vale o repositório Git inteiro (ou o workspace, fora do Git), contando arquivos modificados, mesmo sem commit, arquivos criados, renomeados ou removidos, e o último commit, checkout ou merge. Contam o checkout principal e todos os worktrees ligados, onde quer que estejam, então trabalhar em um deles mantém as pastas dos outros. Um worktree cuja pasta não existe mais é ignorado; se não der para ler alguma parte do projeto ou de um deles, a pasta fica.
+- Projetos com alterações recentes (menos de `idleDays` dias) ficam de fora. Vale o repositório Git inteiro (ou o workspace, fora do Git), contando arquivos modificados, mesmo sem commit, arquivos criados, renomeados ou removidos, e o último commit, checkout ou merge. Abrir uma pasta do projeto no Finder pela primeira vez cria um `.DS_Store`, e isso também conta. Contam o checkout principal e todos os worktrees ligados, onde quer que estejam, então trabalhar em um deles mantém as pastas dos outros. Um worktree cuja pasta não existe mais é ignorado; se não der para ler alguma parte do projeto ou de um deles, a pasta fica.
 - Ficam sempre de fora as pastas com arquivos versionados, que são ou contêm um repositório Git, e os casos em que o Git não responde de forma confiável. Com `gitIgnored: true` (todas as regras padrão) ficam de fora também as que o Git não ignora. Uma pasta sem nenhum arquivo que o Git adicionaria (como um `.venv` com o próprio `.gitignore`) conta como ignorada. Fora de um repositório Git, a pasta entra com risco médio.
 - Pastas com outro volume montado dentro ficam de fora.
 - Ficam de fora também pastas que têm o nome de algo recriável, mas guardam o que um build não devolve: chaves de programa em `target/deploy`, `gradle.properties`, scripts e certificados em `.gradle`, e um `.venv` ou `venv` sem `pyvenv.cfg`. Ambientes Python e o `target` de projetos Anchor nunca são tratados como certos: vão para a Lixeira.

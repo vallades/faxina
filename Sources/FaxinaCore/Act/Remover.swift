@@ -76,7 +76,7 @@ public struct Remover: Sendable {
                 // free of mounted volumes, unchanged and removable.
                 try Self.examine(folder, changedAfter: changedAfter, forDeletion: true)
                 try folder.verify(expecting)
-                try remove(folder)
+                try folder.keepingParentDate { try remove(folder) }
             }
         }
     }
@@ -88,16 +88,18 @@ public struct Remover: Sendable {
             try OpenFolder.with(path, expecting: expecting) {
                 try Self.examine($0, changedAfter: changedAfter, forDeletion: false)
             }
-            // The closure takes a path: resolve it once more, as close to the call as possible.
-            try OpenFolder.with(path, expecting: expecting) { _ in }
         }
-        let destination: URL?
-        do {
-            destination = try trash(URL(fileURLWithPath: path, isDirectory: true))
-        } catch let error as RemoverError {
-            throw error
-        } catch {
-            throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
+        // The closure takes a path: resolve it once more, as close to the call as possible.
+        let destination = try OpenFolder.with(path, expecting: expecting) { folder in
+            try folder.keepingParentDate {
+                do {
+                    return try trash(URL(fileURLWithPath: path, isDirectory: true))
+                } catch let error as RemoverError {
+                    throw error
+                } catch {
+                    throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
+                }
+            }
         }
         // A folder swapped in at the last instant would show here. The Trash may
         // not be readable, and then there is nothing to compare.
@@ -118,18 +120,18 @@ public struct Remover: Sendable {
         func refuse(_ detail: String) -> RemoverError {
             .failed(path: path, detail: detail, partial: false)
         }
-        /// A folder that cannot be written to keeps everything it holds.
+        /// Asks the system whether this entry could be removed. It takes into account
+        /// the folder that holds it (locked, read only) and access control lists.
         func checkRemovable(_ info: stat, _ name: [CChar], in directory: Int32) throws {
             guard info.st_flags & lockedFlags == 0 else { throw refuse("há um item bloqueado dentro da pasta") }
-            // One that cannot even be read fails in the walk, for every operation.
-            if OpenFolder.isDirectory(info), faccessat(directory, name, R_OK | X_OK, 0) == 0,
-               faccessat(directory, name, W_OK, 0) != 0
-            {
-                throw refuse("sem permissão para remover o conteúdo de uma pasta")
+            // ENOENT: gone since it was listed, nothing to remove.
+            guard faccessat(directory, name, _DELETE_OK, AT_SYMLINK_NOFOLLOW) == 0 || errno == ENOENT else {
+                throw refuse("sem permissão para remover a pasta ou algo dentro dela")
             }
         }
 
         if forDeletion {
+            // The target too: emptying it and then failing to remove it is half a removal.
             var target = stat()
             guard fstat(folder.descriptor, &target) == 0 else { throw OpenFolder.error(errno, path) }
             try checkRemovable(target, folder.name, in: folder.parent)

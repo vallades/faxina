@@ -70,6 +70,23 @@ struct OpenFolder {
         }
     }
 
+    /// Runs `body`, which takes this folder out of its parent, and then gives the
+    /// parent its modification date back. That date is how recent work is noticed:
+    /// without this, cleaning a project would make it look active.
+    func keepingParentDate<T>(_ body: () throws -> T) throws -> T {
+        var before = stat()
+        guard fstat(parent, &before) == 0 else { throw Self.error(errno, path) }
+        defer {
+            var now = stat()
+            if fstatat(parent, name, &now, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT {
+                // Failing only means the project waits to be cleaned again.
+                let times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), before.st_mtimespec]
+                _ = futimens(parent, times)
+            }
+        }
+        return try body()
+    }
+
     /// Depth first over everything inside, without recursion and with a fixed number
     /// of descriptors: going back up opens `..` and accepts it only when it is the
     /// very folder we came down from, so the walk cannot climb out of the target.
