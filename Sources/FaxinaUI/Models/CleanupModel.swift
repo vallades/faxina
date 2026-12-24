@@ -113,7 +113,7 @@ public final class CleanupModel {
         do {
             let config = try environment.applyConfig()
             try ConfigStore.validate(config)
-            let applier = Applier(config: config, history: environment.history, remover: environment.remover)
+            let applier = Applier(config: config, history: environment.history, remover: Remover(trash: environment.trash))
             let review = try await applier.review(chosen, progress: reporter(run))
             guard run == generation else { return }
             self.applier = applier

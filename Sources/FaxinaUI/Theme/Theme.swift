@@ -12,22 +12,36 @@ enum Theme {
     static let cardStroke = Color.white.opacity(0.14)
 }
 
-/// The purple backdrop of every screen.
+/// The backdrop of every screen: purple, or amber for the personal files.
 struct Backdrop: View {
+    var warm = false
+
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [
-                    Color(red: 0.23, green: 0.10, blue: 0.54),
-                    Color(red: 0.14, green: 0.06, blue: 0.33),
-                    Color(red: 0.08, green: 0.04, blue: 0.20),
-                ],
+                colors: warm
+                    ? [
+                        Color(red: 0.33, green: 0.18, blue: 0.05),
+                        Color(red: 0.20, green: 0.11, blue: 0.05),
+                        Color(red: 0.11, green: 0.07, blue: 0.04),
+                    ]
+                    : [
+                        Color(red: 0.23, green: 0.10, blue: 0.54),
+                        Color(red: 0.14, green: 0.06, blue: 0.33),
+                        Color(red: 0.08, green: 0.04, blue: 0.20),
+                    ],
                 startPoint: .top, endPoint: .bottom)
             RadialGradient(
-                colors: [Color(red: 0.44, green: 0.18, blue: 0.86).opacity(0.75), .clear],
+                colors: [
+                    (warm ? Color(red: 0.66, green: 0.40, blue: 0.05) : Color(red: 0.44, green: 0.18, blue: 0.86))
+                        .opacity(0.75), .clear,
+                ],
                 center: .init(x: 0.82, y: 0.02), startRadius: 0, endRadius: 460)
             RadialGradient(
-                colors: [Color(red: 0.55, green: 0.11, blue: 0.55).opacity(0.75), .clear],
+                colors: [
+                    (warm ? Color(red: 0.55, green: 0.15, blue: 0.13) : Color(red: 0.55, green: 0.11, blue: 0.55))
+                        .opacity(0.75), .clear,
+                ],
                 center: .init(x: 0.08, y: 1.0), startRadius: 0, endRadius: 440)
         }
         .ignoresSafeArea()

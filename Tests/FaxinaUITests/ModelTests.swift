@@ -6,7 +6,7 @@ import Testing
 
 /// Fake projects in a throwaway folder. The "Trash" is a folder inside it:
 /// tests never touch the real one, nor the user's configuration and history.
-private struct Sandbox: Sendable {
+struct Sandbox: Sendable {
     let root: URL
     /// What the configuration protects, changeable while a test runs.
     final class Protected: @unchecked Sendable {
@@ -72,7 +72,8 @@ private struct Sandbox: Sendable {
         let rule = Rule(
             id: "node-modules", match: .init(dirName: "node_modules"),
             require: .init(siblings: ["package.json"], lockfiles: ["package-lock.json"]), action: .delete)
-        let config = Config(roots: [url("work").path], protectedPaths: [], idleDays: 0, rules: [rule])
+        let config = Config(roots: [url("work").path], protectedPaths: [], idleDays: 0, rules: [rule],
+            fileRoots: [url("home/Docs").path])
         let trash = url("trash")
         return AppEnvironment(
             scanConfig: { config },
@@ -83,11 +84,11 @@ private struct Sandbox: Sendable {
             },
             plans: PlanStore(directory: url("plans")),
             history: HistoryStore(fileURL: url("history.jsonl")),
-            remover: Remover(trash: { item in
+            trash: { item in
                 let destination = trash.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.moveItem(at: item, to: destination)
                 return destination
-            }),
+            }, home: url("home"),
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }

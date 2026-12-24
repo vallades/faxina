@@ -44,6 +44,25 @@ struct FolderCards: View {
     }
 }
 
+/// Where large files are looked for. Apart from the project folders: personal
+/// files are only read where the person asked for it.
+struct FileRootsCard: View {
+    let model: SettingsModel
+
+    var body: some View {
+        FolderCard(
+            title: "Pastas de arquivos",
+            detail: "Onde procurar arquivos grandes. Podem ser a pasta pessoal ou um disco externo.",
+            icon: "doc",
+            paths: model.settings?.fileRoots ?? [],
+            add: {
+                let urls = FolderDialogs.choose(message: "Escolha onde a Faxina pode procurar arquivos grandes.")
+                if !urls.isEmpty { model.addFileRoots(urls) }
+            },
+            remove: { model.removeFileRoot($0) })
+    }
+}
+
 /// The system dialogs of the folder cards.
 @MainActor
 private enum FolderDialogs {

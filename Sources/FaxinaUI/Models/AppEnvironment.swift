@@ -8,7 +8,9 @@ public struct AppEnvironment: Sendable {
     public var applyConfig: @Sendable () throws -> Config
     public var plans: PlanStore
     public var history: HistoryStore
-    public var remover: Remover
+    /// Every removal that is not permanent goes through here.
+    public var trash: Remover.Trash
+    public var home: URL
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -17,7 +19,8 @@ public struct AppEnvironment: Sendable {
         applyConfig: @escaping @Sendable () throws -> Config,
         plans: PlanStore,
         history: HistoryStore,
-        remover: Remover,
+        trash: @escaping Remover.Trash,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -25,7 +28,8 @@ public struct AppEnvironment: Sendable {
         self.applyConfig = applyConfig
         self.plans = plans
         self.history = history
-        self.remover = remover
+        self.trash = trash
+        self.home = home
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }
@@ -36,7 +40,7 @@ public struct AppEnvironment: Sendable {
         applyConfig: { try ConfigStore.loadForApply() },
         plans: PlanStore(),
         history: HistoryStore(),
-        remover: Remover(),
+        trash: Remover.systemTrash,
         loadSettings: { try ConfigStore.userSettings() },
         saveSettings: { try ConfigStore.saveUserSettings($0, replacing: $1) })
 }

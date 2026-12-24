@@ -28,7 +28,7 @@ struct Sidebar: View {
         (
             "Arquivos",
             [
-                Entry(title: "Arquivos grandes", icon: "doc.on.doc"),
+                Entry(title: "Arquivos grandes", icon: "doc.on.doc", section: .largeFiles),
                 Entry(title: "Duplicados", icon: "square.on.square"),
                 Entry(title: "Mapa do disco", icon: "rectangle.3.group"),
                 Entry(title: "Vídeos entregues", icon: "film"),

@@ -57,8 +57,8 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
 ## 3. Arquivos
 
-- [ ] Varredura profunda com progresso e cancelamento
-- [ ] Arquivos grandes, com filtros por tipo, tamanho e tempo sem abrir
+- [x] Varredura profunda com progresso e cancelamento
+- [x] Arquivos grandes, com filtros por tipo, tamanho e tempo sem abrir
 - [ ] Duplicados e "verificar um arquivo", marcando clones que não liberam espaço
 - [ ] Downloads e Lixeiras
 - [ ] Uso do disco por categoria e mapa do disco
