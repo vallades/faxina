@@ -6,6 +6,7 @@ public enum ConfigError: Error, Equatable, Sendable, LocalizedError {
     case invalidJSON(path: String, detail: String)
     case invalidValue(String)
     case dangerousRoot(String)
+    case dangerousFileRoot(String)
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +21,9 @@ public enum ConfigError: Error, Equatable, Sendable, LocalizedError {
         case .dangerousRoot(let path):
             return "Raiz não permitida: \(path). Não use /, a sua pasta pessoal nem uma pasta que a contenha; "
                 + "escolha uma pasta de projetos."
+        case .dangerousFileRoot(let path):
+            return "Pasta não permitida: \(path). Escolha a sua pasta pessoal, uma pasta dentro dela "
+                + "(fora de Library) ou um disco externo."
         }
     }
 }
@@ -88,6 +92,7 @@ public enum ConfigStore {
         let base = source.absoluteURL.deletingLastPathComponent()
         config.roots = try config.roots.map { try absolutePath($0, relativeTo: base) }
         config.protectedPaths = try config.protectedPaths.map { try absolutePath($0, relativeTo: base) }
+        config.fileRoots = try config.fileRoots?.map { try absolutePath($0, relativeTo: base) }
         return config
     }
 
@@ -177,6 +182,21 @@ public enum ConfigStore {
         }
     }
 
+    /// Personal files are only looked for in the home folder, outside `~/Library`,
+    /// or on an external disk. Judged by the physical path, so that a link cannot
+    /// stand for the whole system.
+    public static func validateFileRoots(
+        _ roots: [String], home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws {
+        let home = SafetyFS.folded(SafetyFS.canonical(SafetyFS.split(home.path)))
+        for root in roots {
+            let physical = SafetyFS.folded(SafetyFS.canonical(SafetyFS.split(root)))
+            let inHome = physical.starts(with: home) && !physical.starts(with: home + ["library"])
+            let external = physical.first == "volumes" && physical.count >= 2
+            guard root.hasPrefix("/"), inHome || external else { throw ConfigError.dangerousFileRoot(root) }
+        }
+    }
+
     private static func fileKey(_ url: URL) -> String? {
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
@@ -209,7 +229,7 @@ public enum ConfigStore {
                     + allowed.joined(separator: ", "))
         }
 
-        try check(top, ["roots", "protectedPaths", "idleDays", "rules"], at: "na raiz do documento")
+        try check(top, ["roots", "protectedPaths", "idleDays", "rules", "fileRoots"], at: "na raiz do documento")
         for (index, rule) in ((top["rules"] as? [Any]) ?? []).enumerated() {
             let location = "rules[\(index)]"
             try check(rule, ["id", "match", "require", "action", "regenerate"], at: "em \(location)")

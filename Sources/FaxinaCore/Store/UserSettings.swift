@@ -5,8 +5,10 @@ public struct UserSettings: Equatable, Sendable {
     public var roots: [String]
     public var protectedPaths: [String]
     public var idleDays: Int
+    public var fileRoots: [String]
 
-    public init(roots: [String], protectedPaths: [String], idleDays: Int) {
+    public init(roots: [String], protectedPaths: [String], idleDays: Int, fileRoots: [String] = []) {
+        self.fileRoots = fileRoots
         self.roots = roots
         self.protectedPaths = protectedPaths
         self.idleDays = idleDays
@@ -32,7 +34,9 @@ extension ConfigStore {
 
     static func userSettings(at url: URL) throws -> UserSettings {
         let config = try load(from: nil, userURL: url)
-        return UserSettings(roots: config.roots, protectedPaths: config.protectedPaths, idleDays: config.idleDays)
+        return UserSettings(
+            roots: config.roots, protectedPaths: config.protectedPaths, idleDays: config.idleDays,
+            fileRoots: config.fileRoots ?? [])
     }
 
     static func saveUserSettings(_ settings: UserSettings, replacing previous: UserSettings, at url: URL) throws {
@@ -83,6 +87,9 @@ extension ConfigStore {
             if settings.protectedPaths != previous.protectedPaths {
                 document["protectedPaths"] = try respelled(settings.protectedPaths, key: "protectedPaths")
             }
+            if settings.fileRoots != previous.fileRoots {
+                document["fileRoots"] = try respelled(settings.fileRoots, key: "fileRoots")
+            }
             if settings.idleDays != previous.idleDays {
                 document["idleDays"] = settings.idleDays
             }
@@ -111,6 +118,8 @@ extension ConfigStore {
                 throw ConfigError.invalidValue("o caminho precisa ser absoluto: \(path)")
             }
         }
+        try validateFileRoots(settings.fileRoots)
+
         // With no root yet there is nothing that could be scanned or removed.
         guard !settings.roots.isEmpty else { return }
         try validate(
