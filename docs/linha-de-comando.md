@@ -61,7 +61,7 @@ A pasta é recusada se algum processo tem um arquivo aberto ou carregado dentro 
 faxina log [--limit <n>]
 ```
 
-Mostra o que foi removido, do mais recente ao mais antigo, com o destino na Lixeira quando houver. O histórico fica em `~/.faxina/history.jsonl`, só no seu Mac. Se o histórico parar de funcionar no meio, o `apply` mostra o que já tinha sido feito e não remove mais nada. Uma linha "interrompido" indica que a remoção começou e não terminou: confira a pasta.
+Mostra o que foi removido, do mais recente ao mais antigo, com o destino na Lixeira quando houver. O histórico fica em `~/.faxina/history.jsonl`, só no seu Mac. Se o histórico parar de funcionar no meio, o `apply` mostra o que já tinha sido feito e não remove mais nada. Uma linha "em andamento ou interrompido" indica que a remoção começou e ainda não tem resultado: se nenhum `apply` estiver rodando, ela foi interrompida e vale conferir a pasta.
 
 ## `faxina config`
 

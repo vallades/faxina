@@ -25,7 +25,7 @@ public enum HistoryStoreError: Error, Equatable, Sendable, LocalizedError {
 
 public struct HistoryEntry: Codable, Sendable, Equatable {
     public enum Outcome: String, Codable, Sendable {
-        /// Written before acting; alone, it means the action was interrupted.
+        /// Written before acting; alone, the action is still running or was interrupted.
         case started
         case deleted, trashed, failed
         /// Failed after removing part of the content.

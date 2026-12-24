@@ -58,7 +58,7 @@ struct LogCommand: ParsableCommand {
 
     private static func name(of outcome: HistoryEntry.Outcome) -> String {
         switch outcome {
-        case .started: "interrompido, confira a pasta"
+        case .started: "em andamento ou interrompido"
         case .deleted: "apagado"
         case .trashed: "na Lixeira"
         case .failed: "falhou"
