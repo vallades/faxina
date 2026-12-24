@@ -1,6 +1,6 @@
 # Faxina
 
-App de código aberto para limpeza e cuidado do Mac. Swift Package: `FaxinaCore` (motor) e `faxina` (CLI). Interface SwiftUI ainda não existe.
+App de código aberto para limpeza e cuidado do Mac. Swift Package: `FaxinaCore` (motor), `faxina` (CLI) e o app SwiftUI (`FaxinaUI` e `FaxinaApp`).
 
 ## Comandos
 
@@ -8,6 +8,7 @@ App de código aberto para limpeza e cuidado do Mac. Swift Package: `FaxinaCore`
 swift build
 swift test
 swift run faxina scan --root <pasta>
+./scripts/build-app.sh   # monta dist/Faxina.app
 ```
 
 ## Onde está cada coisa
