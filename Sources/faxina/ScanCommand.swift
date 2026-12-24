@@ -32,6 +32,9 @@ struct ScanCommand: AsyncParsableCommand {
                 throw ValidationError("--root não é uma pasta: \(printable(path))")
             }
         }
+        if effective.roots.isEmpty {
+            effective.roots = [try firstRoot(for: effective)]
+        }
         var seen = Set<String>()
         effective.roots = effective.roots.filter { seen.insert($0).inserted }
         try ConfigStore.validate(effective)
@@ -56,6 +59,33 @@ struct ScanCommand: AsyncParsableCommand {
 
         let url = try PlanStore().save(plan)
         print(Report.summary(of: plan, savedAt: url))
+    }
+
+    /// First use: no folder is assumed, so ask for one.
+    private func firstRoot(for effective: Config) throws -> String {
+        guard isatty(STDIN_FILENO) != 0, isatty(STDOUT_FILENO) != 0 else {
+            throw ValidationError(
+                "Nenhuma pasta para analisar. Use --root <pasta> ou preencha \"roots\" em ~/.faxina/config.json.")
+        }
+        print("Qual pasta de projetos analisar? (por exemplo, ~/codigo) ", terminator: "")
+        fflush(stdout)
+        let answer = (readLine() ?? "").trimmingCharacters(in: .whitespaces)
+        guard !answer.isEmpty else { throw ValidationError("Nenhuma pasta informada.") }
+        let root = try ConfigStore.absolutePath(answer)
+        guard isDirectory(root) else { throw ValidationError("Não é uma pasta: \(printable(root))") }
+        var checked = effective
+        checked.roots = [root]
+        try ConfigStore.validate(checked)
+
+        // Only when there is no file of the user's yet: theirs is never rewritten.
+        if config == nil, !FileManager.default.fileExists(atPath: ConfigStore.userURL.path) {
+            print("Salvar como pasta padrão em ~/.faxina/config.json? [s/N] ", terminator: "")
+            fflush(stdout)
+            if (readLine() ?? "").trimmingCharacters(in: .whitespaces).lowercased() == "s" {
+                try ConfigStore.createUserConfig(root: root)
+            }
+        }
+        return root
     }
 
     private func isDirectory(_ path: String) -> Bool {

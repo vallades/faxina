@@ -28,22 +28,24 @@ CLI (hoje)        App SwiftUI (planejado)        Servidor MCP (opcional)
 | `Model/` | regra, item candidato, plano | pronto |
 | `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento |
 | `Measure/` | tamanho real no APFS | pronto |
-| `Safety/` | proteções de caminho e de Git | pronto para leitura |
-| `Store/` | configuração e planos | pronto |
-| `Act/` | apagar, Lixeira, clonar, arquivar | etapa 1 |
+| `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
+| `Store/` | configuração, planos e histórico | pronto |
+| `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
 
 No app entram dois módulos: **Monitor** (amostras de CPU, memória, disco, rede e bateria) e **Alertas** (limites, agenda e notificações).
 
-## Segurança na hora de agir (etapa 1)
+## Segurança na hora de agir
 
-O plano é um arquivo, então o `apply` não confia nele. Item por item, na hora:
+O plano é um arquivo que qualquer um pode editar, então o `apply` só o usa para **restringir**: age numa pasta quando o plano a lista **e** um scan feito na hora, com a configuração em uso, também a propõe. Item por item:
 
-1. Está dentro de uma raiz permitida e fora da lista protegida.
+1. Está dentro de uma raiz permitida e fora da lista protegida. O que `~/.faxina/config.json` protege vale mesmo com `--config`.
 2. Não é link simbólico, nem nenhuma pasta no caminho.
-3. Mesmo volume, e nada mudou desde o scan.
+3. Mesmo volume, sem disco montado dentro, e nada mudou desde o scan.
 4. Git: nada rastreado dentro, e a pasta continua ignorada.
-5. Nenhum processo usando.
+5. Nenhum processo com arquivo aberto na pasta ou trabalhando no projeto.
 6. Apagar de vez só o que tem como recriar. O resto vai para a Lixeira.
+
+Depois da confirmação, todos os itens são refeitos, e só se age no que continua sendo a mesma pasta. Os itens 3 a 5 são conferidos ainda uma vez, logo antes de cada remoção. A remoção é feita a partir de pastas já abertas, sem seguir links, para que uma troca no meio não a desvie. Cada tentativa é gravada no histórico antes de começar; sem histórico, nada é removido.
 
 A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso.
 

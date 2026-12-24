@@ -10,7 +10,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Mudanças](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **O projeto está no começo.** Hoje existe uma ferramenta de linha de comando que **só lê** o disco. O app com interface ainda não foi construído: as imagens desta página são o **protótipo de design**, com dados inventados.
+> **O projeto está no começo.** Hoje existe uma ferramenta de linha de comando; **só o `faxina apply` mexe no disco, e só com a sua confirmação**. O app com interface ainda não foi construído: as imagens desta página são o **protótipo de design**, com dados inventados.
 
 ![Início: uso do disco por categoria e verificação inteligente](docs/imagens/inicio.webp)
 
@@ -20,7 +20,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 |---|---|
 | Achar dependências e builds de projetos parados (`node_modules`, `.next`, `.turbo`, `target`, `venv`, `.gradle`) | ✅ pronto |
 | Medir o espaço real no APFS, sem contar clones e hard links em dobro | ✅ pronto |
-| Apagar ou mandar para a Lixeira | 🔜 próxima etapa |
+| Apagar ou mandar para a Lixeira, com confirmação, simulação e histórico | ✅ pronto |
 | App com interface, barra de menus e monitor | 🗺️ planejado |
 
 ## Para onde vai
@@ -70,6 +70,8 @@ swift build -c release
 |---|---|
 | `faxina scan` | varre as pastas e salva um plano em `~/.faxina/plans` |
 | `faxina show` | mostra o plano mais recente |
+| `faxina apply <plano>` | confere tudo de novo, pede confirmação e remove |
+| `faxina log` | histórico do que foi removido |
 | `faxina config` | mostra a configuração em uso |
 
 Todas as opções, o formato das regras e como os tamanhos são calculados estão na [documentação da linha de comando](docs/linha-de-comando.md).
@@ -78,7 +80,8 @@ Todas as opções, o formato das regras e como os tamanhos são calculados estã
 
 Um app de limpeza pode causar perda de dados. Estas são as regras do projeto:
 
-- o scan só lê; apagar será um passo separado e confirmado;
+- o scan só lê; apagar é um passo separado e confirmado, que confere tudo de novo;
+- pastas em uso por um processo aberto são recusadas;
 - nada é apagado automaticamente, nem pela verificação agendada;
 - só se apaga de vez o que dá para recriar; o resto vai para a Lixeira;
 - links simbólicos não são seguidos, e a sua pasta pessoal não é aceita como raiz;

@@ -5,7 +5,7 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 [Português](README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Early stage.** Today there is a command line tool that **only reads** your disk. The graphical app is not built yet: the pictures here are the **design prototype**, with made-up data. The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
+> **Early stage.** Today there is a command line tool; **only `faxina apply` changes your disk, and only after you confirm**. The graphical app is not built yet: the pictures here are the **design prototype**, with made-up data. The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
 
 ![Home screen prototype](docs/imagens/inicio.webp)
 
@@ -13,7 +13,8 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 
 - Finds dependencies and build folders of idle projects (`node_modules`, `.next`, `.turbo`, `target`, `venv`, `.gradle`).
 - Measures real space on APFS, counting clones and hard links once.
-- Saves a plan you can review. Nothing on disk is changed.
+- Saves a plan you can review. Scanning changes nothing.
+- `faxina apply` checks everything again, asks for confirmation, and removes: only what can be recreated is deleted, the rest goes to the Trash. `--dry-run` simulates, `faxina log` lists what was removed.
 
 ## What is planned
 
@@ -32,11 +33,12 @@ swift build -c release
 ```sh
 .build/release/faxina scan --root ~/code
 .build/release/faxina show
+.build/release/faxina apply <plan-id> --dry-run
 ```
 
 ## Safety
 
-Scanning only reads. Deleting will be a separate, confirmed step. Symbolic links are not followed, recent work is left alone, and no data leaves your Mac. The software comes with **no warranty**; keep backups. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Scanning only reads. Deleting is a separate, confirmed step that refuses folders in use by an open process. Symbolic links are not followed, recent work is left alone, and no data leaves your Mac. The software comes with **no warranty**; keep backups. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Inspiration and trademarks
 

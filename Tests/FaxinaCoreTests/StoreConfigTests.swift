@@ -19,7 +19,36 @@ import Testing
             let config = try ConfigStore.load(from: nil, userURL: directory.appendingPathComponent("none.json"))
             #expect(config.idleDays == 30)
             #expect(config.rules.contains { $0.id == "node-modules" })
-            #expect(config.roots.allSatisfy { $0.hasPrefix("/") })
+            // No folder is assumed: the user says where to look.
+            #expect(config.roots.isEmpty)
+        }
+    }
+
+    @Test func explicitFileKeepsWhatTheUserProtectsWhenActing() throws {
+        try withTemporaryDirectory { directory in
+            let user = directory.appendingPathComponent("user.json")
+            let explicit = directory.appendingPathComponent("explicit.json")
+            try write(json(protected: #"["keep-user"]"#), to: user)
+            try write(json(protected: #"["keep-explicit"]"#), to: explicit)
+            let base = directory.standardizedFileURL.path
+            #expect(
+                try ConfigStore.loadForApply(from: explicit, userURL: user).protectedPaths
+                    == [base + "/keep-explicit", base + "/keep-user"])
+            #expect(try ConfigStore.loadForApply(from: nil, userURL: user).protectedPaths == [base + "/keep-user"])
+            try write("{ nope", to: user)
+            #expect(throws: ConfigError.self) { try ConfigStore.loadForApply(from: explicit, userURL: user) }
+        }
+    }
+
+    @Test func firstUseCreatesTheUserFileAndNeverReplacesIt() throws {
+        try withTemporaryDirectory { directory in
+            let user = directory.appendingPathComponent("new/config.json")
+            try ConfigStore.createUserConfig(root: "/tmp/projects", at: user)
+            let config = try ConfigStore.load(from: nil, userURL: user)
+            #expect(config.roots == ["/tmp/projects"])
+            #expect(config.rules.contains { $0.id == "node-modules" })
+            #expect(throws: ConfigError.self) { try ConfigStore.createUserConfig(root: "/tmp/other", at: user) }
+            #expect(try ConfigStore.load(from: nil, userURL: user).roots == ["/tmp/projects"])
         }
     }
 

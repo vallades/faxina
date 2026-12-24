@@ -181,6 +181,183 @@ import Testing
         #expect(try await box.scan().candidates.isEmpty)
     }
 
+    // MARK: - Linked worktrees
+
+    /// A repository in `app` with a linked worktree beside it for each name,
+    /// everything untouched for a long time, git logs included.
+    private func repository(_ box: ScanSandbox, worktrees: [String]) throws {
+        try box.npmProject("app")
+        try box.file("app/.gitignore", "node_modules\n")
+        try box.git("app", "init", "-q")
+        try box.git("app", "add", ".")
+        try box.git("app", "commit", "-q", "-m", "first")
+        for name in worktrees {
+            try box.git("app", "worktree", "add", "-q", "-b", name, box.path(name))
+        }
+        try age(box)
+    }
+
+    /// `git` writes files dated today; only what a test edits afterwards is recent.
+    private func age(_ box: ScanSandbox) throws {
+        let old = box.now.addingTimeInterval(-100.5 * 86_400)
+        let files = try #require(FileManager.default.enumerator(atPath: box.path("")))
+        for case let name as String in files {
+            try FileManager.default.setAttributes(
+                [.modificationDate: old], ofItemAtPath: box.path(name))
+        }
+    }
+
+    @Test func uncommittedEditInALinkedWorktreeKeepsTheMainCheckout() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try repository(box, worktrees: ["feature"])
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["app"])) == [box.path("app/node_modules")])
+
+        try box.file("feature/index.js", "changed", ageDays: 1)
+        let plan = try await box.scan(roots: ["app"])
+
+        #expect(plan.candidates.isEmpty)
+        #expect(box.skipReason(plan, "app/node_modules")?.contains("ativo") == true)
+    }
+
+    @Test(arguments: ["app/index.js", "other/index.js"])
+    func uncommittedEditElsewhereKeepsALinkedWorktree(edited: String) async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try repository(box, worktrees: ["feature", "other"])
+        try box.file("feature/node_modules/dep/index.js")
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["feature"]))
+                == [box.path("feature/node_modules")])
+
+        try box.file(edited, "changed", ageDays: 1)
+        let plan = try await box.scan(roots: ["feature"])
+
+        #expect(plan.candidates.isEmpty)
+        #expect(box.skipReason(plan, "feature/node_modules")?.contains("ativo") == true)
+    }
+
+    @Test func removedWorktreeFolderIsIgnored() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try repository(box, worktrees: ["feature"])
+        try FileManager.default.removeItem(atPath: box.path("feature"))
+
+        let candidate = try #require(try await box.scan().candidates.first)
+
+        #expect(candidate.path == box.path("app/node_modules"))
+        #expect(candidate.risk == .low)
+    }
+
+    @Test func unreadableWorktreeKeepsTheFolder() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try repository(box, worktrees: ["feature"])
+        let feature = box.path("feature")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: feature)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: feature)
+        }
+
+        let plan = try await box.scan(roots: ["app"])
+
+        #expect(plan.candidates.isEmpty)
+        #expect(plan.skipped.contains { $0.reason.contains("não pôde ser lida") })
+    }
+
+    @Test(arguments: [("gitdir", "not a path"), ("locked", "removable drive")])
+    func worktreeThatCannotBeCheckedKeepsTheFolder(file: String, content: String) async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try repository(box, worktrees: ["feature"])
+        try box.file("app/.git/worktrees/feature/" + file, content)
+        // A locked worktree may be on a drive that is not mounted: not the same as removed.
+        if file == "locked" { try FileManager.default.removeItem(atPath: box.path("feature")) }
+
+        let plan = try await box.scan(roots: ["app"])
+
+        #expect(plan.candidates.isEmpty)
+        #expect(plan.skipped.contains { $0.reason.contains("não pôde ser lida") })
+    }
+
+    // MARK: - Submodules and worktrees
+
+    /// `super` with a submodule in `super/sub` that has an idle `node_modules`.
+    private func superproject(_ box: ScanSandbox) throws {
+        try box.file("lib/package.json", "{}")
+        try box.file("lib/package-lock.json")
+        try box.file("lib/index.js")
+        try box.file("lib/.gitignore", "node_modules\n")
+        try box.file("super/readme.md")
+        try box.file("super/.gitignore", "node_modules\n")
+        for name in ["lib", "super"] {
+            try box.git(name, "init", "-q")
+            try box.git(name, "add", ".")
+            try box.git(name, "commit", "-q", "-m", "first")
+        }
+        try box.git(
+            "super", "-c", "protocol.file.allow=always", "submodule", "add", "-q", box.path("lib"), "sub")
+        try box.git("super", "commit", "-q", "-m", "submodule")
+        try box.file("super/sub/node_modules/dep/index.js")
+    }
+
+    @Test(arguments: ["feature/readme.md", "subfeature/index.js"])
+    func editInAWorktreeKeepsTheSubmoduleFolders(edited: String) async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try superproject(box)
+        try box.git("super", "worktree", "add", "-q", "-b", "feature", box.path("feature"))
+        try box.git("super/sub", "worktree", "add", "-q", "-b", "subfeature", box.path("subfeature"))
+        try age(box)
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["super"]))
+                == [box.path("super/sub/node_modules")])
+
+        try box.file(edited, "changed", ageDays: 1)
+
+        #expect(try await box.scan(roots: ["super"]).candidates.isEmpty)
+    }
+
+    @Test func editInTheSuperprojectKeepsASubmoduleInsideItsWorktree() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try superproject(box)
+        try box.git("super", "worktree", "add", "-q", "-b", "feature", box.path("feature"))
+        try box.git(
+            "feature", "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+        try box.file("feature/sub/node_modules/dep/index.js")
+        try age(box)
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["feature"]))
+                == [box.path("feature/sub/node_modules")])
+
+        try box.file("super/readme.md", "changed", ageDays: 1)
+
+        #expect(try await box.scan(roots: ["feature"]).candidates.isEmpty)
+    }
+
+    @Test func editInTheSuperprojectKeepsAnOlderSubmodule() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        try box.file("super/readme.md")
+        try box.file("super/.gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ../lib\n")
+        // A real `.git` folder inside, as old Git versions left it.
+        try box.npmProject("super/sub")
+        try box.file("super/sub/.gitignore", "node_modules\n")
+        for name in ["super/sub", "super"] {
+            try box.git(name, "init", "-q")
+        }
+        try age(box)
+        #expect(
+            box.candidatePaths(try await box.scan(roots: ["super"]))
+                == [box.path("super/sub/node_modules")])
+
+        try box.file("super/readme.md", "changed", ageDays: 1)
+
+        #expect(try await box.scan(roots: ["super"]).candidates.isEmpty)
+    }
+
     // MARK: - Git, whatever `gitIgnored` says
 
     @Test func gitIgnoredFalseOnlyRelaxesTheNotIgnoredCase() async throws {
@@ -223,6 +400,7 @@ import Testing
         let candidate = try #require(try await box.scan(rules: rules).candidates.first)
 
         #expect(candidate.path == box.path("py/.venv"))
-        #expect(candidate.risk == .low)
+        // Installed by hand is possible: never certain.
+        #expect(candidate.risk == .medium)
     }
 }

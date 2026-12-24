@@ -111,6 +111,36 @@ enum SafetyFS {
                 if case .success(let info) = lstat(prefix) { result.insert(info.id) }
             }
         }
+        return result.union(hops(components))
+    }
+
+    /// Follows links one at a time: a link in the middle of a chain is neither in
+    /// the path as written nor in where it ends.
+    private static func hops(_ components: [String]) -> Set<ID> {
+        var result = Set<ID>()
+        var resolved: [String] = []
+        var pending = components
+        var followed = 0
+        while !pending.isEmpty {
+            let name = pending.removeFirst()
+            if name == ".." {
+                _ = resolved.popLast()
+                continue
+            }
+            let path = join(resolved + [name])
+            guard case .success(let info) = lstat(path) else { break }
+            result.insert(info.id)
+            guard info.isSymbolicLink else {
+                resolved.append(name)
+                continue
+            }
+            followed += 1
+            guard followed <= 32,
+                  let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
+            else { break }
+            if target.hasPrefix("/") { resolved = [] }
+            pending = split(target) + pending
+        }
         return result
     }
 }

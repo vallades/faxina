@@ -24,7 +24,7 @@ enum Report {
 
             lines += ["", "Maiores itens:"]
             let top = largestFirst(plan.candidates).prefix(topCount).map {
-                [size($0.realSize), name(of: $0.action), path($0.path)]
+                [size($0.realSize), name(of: proposed($0)), path($0.path)]
             }
             lines += table(top, rightAligned: [0])
         }
@@ -59,7 +59,7 @@ enum Report {
             let rows = [["REAL", "AÇÃO", "RISCO", "PARADO DESDE", "CAMINHO"]]
                 + shown.map {
                     [
-                        size($0.realSize), name(of: $0.action), name(of: $0.risk),
+                        size($0.realSize), name(of: proposed($0)), name(of: $0.risk),
                         "\(day($0.lastActivity)) (\(days(from: $0.lastActivity, to: plan.createdAt)))",
                         path($0.path),
                     ]
@@ -90,7 +90,71 @@ enum Report {
         }
         lines.append("")
         lines += sizeNotes
-        lines.append("As ações são propostas: este comando não altera nada e ainda não existe `apply`.")
+        lines.append("As ações são propostas: este comando não altera nada. Para agir: faxina apply \(printable(plan.id))")
+        return lines.joined(separator: "\n")
+    }
+
+    static func totals(_ review: Review) -> String {
+        func total(_ action: ActionKind) -> String {
+            let items = review.items.filter { $0.action == action }
+            return "\(items.count) (até \(size(realTotal(items.map(\.candidate)))))"
+        }
+        return "Apagar de vez: \(total(.delete)). Mandar para a Lixeira: \(total(.trash))."
+    }
+
+    static func review(_ review: Review, dryRun: Bool) -> String {
+        var lines = ["Plano \(printable(review.plan.id)), criado em \(dateTime(review.plan.createdAt)). Tudo foi conferido de novo agora."]
+        for (action, title) in [(ActionKind.delete, "Será APAGADO de vez"), (.trash, "Vai para a Lixeira")] {
+            let items = review.items.filter { $0.action == action }
+            guard !items.isEmpty else { continue }
+            let total = realTotal(items.map(\.candidate))
+            lines += ["", "\(title) (\(items.count), até \(size(total))):"]
+            for item in items {
+                lines.append("  \(size(item.candidate.realSize))  \(path(item.candidate.path))")
+                if let how = item.candidate.howToRecreate { lines.append("      como recriar: \(printable(how))") }
+                lines.append("      motivo: \(printable(item.candidate.reason))")
+            }
+        }
+        if !review.refused.isEmpty {
+            lines += ["", "Ficam como estão (\(review.refused.count)):"]
+            for refusal in review.refused {
+                lines.append("  \(path(refusal.path))")
+                lines.append("      motivo: \(printable(refusal.reason))")
+            }
+        }
+        lines.append("")
+        if review.items.isEmpty {
+            lines.append("Nada a fazer.")
+        } else if review.items.contains(where: { $0.action == .trash }) {
+            lines.append("O que vai para a Lixeira só libera espaço quando ela for esvaziada.")
+        }
+        if dryRun { lines.append("Simulação: nada foi alterado.") }
+        return lines.joined(separator: "\n")
+    }
+
+    static func results(_ results: [ApplyResult]) -> String {
+        var lines: [String] = [""]
+        var deleted: Int64 = 0
+        var trashed: Int64 = 0
+        for result in results {
+            let candidate = result.item.candidate
+            let text: String
+            switch result.outcome {
+            case .deleted:
+                deleted += candidate.realSize
+                text = "apagado"
+            case .trashed:
+                trashed += candidate.realSize
+                text = "na Lixeira"
+            case .refused(let reason): text = "mantido: \(printable(reason))"
+            case .failed(let reason): text = "falhou: \(printable(reason))"
+            case .partial(let reason): text = "removido em parte, confira a pasta: \(printable(reason))"
+            }
+            lines.append("  \(path(candidate.path))")
+            lines.append("      \(text)")
+        }
+        lines += ["", "Apagado: até \(size(deleted)). Na Lixeira (ainda ocupa espaço): até \(size(trashed))."]
+        lines.append("Histórico: faxina log")
         return lines.joined(separator: "\n")
     }
 
@@ -101,6 +165,11 @@ enum Report {
     ]
 
     // MARK: - Formatting
+
+    /// What `apply` would do with it: only certain things are deleted for good.
+    private static func proposed(_ candidate: Candidate) -> ActionKind {
+        Applier.action(planned: candidate, current: candidate) ?? candidate.action
+    }
 
     private static func largestFirst(_ candidates: [Candidate]) -> [Candidate] {
         candidates.sorted { ($0.realSize, $1.path) > ($1.realSize, $0.path) }

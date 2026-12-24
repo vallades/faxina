@@ -70,8 +70,10 @@ issue → fork e branch → pull request → CI verde → revisão → squash na
 |---|---|---|
 | Triagem da issue | mantenedor | cabe no escopo do roadmap |
 | CI | automático | `swift build` e `swift test` passam |
-| Revisão | mantenedor (`CODEOWNERS`) | regras acima, testes e documentação |
-| Merge | mantenedor | squash, com o título em Conventional Commits |
+| Revisão | mantenedor (`CODEOWNERS`), nas PRs de outras pessoas | regras acima, testes e documentação |
+| Merge | mantenedor; nas próprias PRs, pode ser automático | squash, com o título em Conventional Commits |
+
+As PRs do mantenedor não passam por uma revisão separada: podem entrar sozinhas quando o CI fica verde. PRs de outras pessoas só entram quando o mantenedor revisa e faz o merge.
 
 Mudanças em `Safety/`, em ações que apagam ou movem arquivos e nas regras padrão recebem revisão mais rigorosa: a PR precisa dizer o que poderia dar errado e qual teste cobre.
 
