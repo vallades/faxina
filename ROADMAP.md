@@ -9,7 +9,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | # | Etapa | O que entrega | Tamanho | Depende de | Situação |
 |---|---|---|---|---|---|
 | 0 | Base | scan somente leitura e projeto aberto | M | — | ✅ |
-| 1 | Apagar com segurança | `faxina apply` | M | 0 | falta conferir à mão |
+| 1 | Apagar com segurança | `faxina apply` | M | 0 | ✅ |
 | 2 | App e fluxo de limpeza | app com interface | G | 1 | |
 | 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | |
 | 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
@@ -29,7 +29,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 - [x] Protótipo das telas
 - [x] Licença, documentação, CI e modelos de contribuição
 
-## 1. Apagar com segurança
+## 1. Apagar com segurança ✅
 
 É a única parte que pode causar perda, por isso vem antes da interface.
 
