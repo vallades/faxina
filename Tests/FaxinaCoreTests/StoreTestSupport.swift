@@ -3,7 +3,7 @@ import Foundation
 /// A fresh folder under the system temporary directory, removed after `body`.
 func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {
     let url = TestDirectory.base
-        .appendingPathComponent("faxina-tests-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("faxina-tests-\(UUID().uuidString).noindex", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: url) }
     try body(url)

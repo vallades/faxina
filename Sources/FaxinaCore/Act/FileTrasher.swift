@@ -33,17 +33,27 @@ public struct FileTrasher: Sendable {
     private let trash: Remover.Trash
     private let inUse: InUseGuard
     private let home: URL
+    /// Test hook: called after the history entry, right before the last check.
+    private let willMove: @Sendable () -> Void
 
     /// `config.fileRoots` and `config.protectedPaths` must be absolute.
     public init(
         config: Config, history: HistoryStore = HistoryStore(), trash: @escaping Remover.Trash = Remover.systemTrash,
         inUse: InUseGuard = InUseGuard(), home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
+        self.init(config: config, history: history, trash: trash, inUse: inUse, home: home, willMove: {})
+    }
+
+    init(
+        config: Config, history: HistoryStore, trash: @escaping Remover.Trash, inUse: InUseGuard, home: URL,
+        willMove: @escaping @Sendable () -> Void
+    ) {
         self.config = config
         self.history = history
         self.trash = trash
         self.inUse = inUse
         self.home = home
+        self.willMove = willMove
     }
 
     /// Read only. Says what `apply` would do.
@@ -62,12 +72,14 @@ public struct FileTrasher: Sendable {
     }
 
     /// Acts on a confirmed review. Every file is checked again right before it is
-    /// moved, and only what was confirmed is touched.
+    /// moved, and only what was confirmed is touched. When the task is cancelled it
+    /// stops between two files, and the ones not reached have no result.
     public func apply(
         _ confirmed: FileReview, progress: (@Sendable (String) -> Void)? = nil
     ) throws -> [FileResult] {
         var results: [FileResult] = []
         for (index, file) in confirmed.items.enumerated() {
+            if Task.isCancelled { break }
             progress?("Movendo \(index + 1)/\(confirmed.items.count): \(file.path)")
             do {
                 results.append(FileResult(file: file, outcome: try move(file)))
@@ -91,13 +103,24 @@ public struct FileTrasher: Sendable {
             path: file.path, action: .trash, size: file.size, outcome: .started)
         try record(entry, after: nil)
 
+        // Writing the history takes time, enough for a program to save over the file.
+        willMove()
+        guard Self.isStill(file) else {
+            let reason = "Mudou logo antes de ser movido. Nada foi tocado."
+            entry.date = Date()
+            entry.outcome = .failed
+            entry.detail = reason
+            try record(entry, after: .refused(reason))
+            return .refused(reason)
+        }
+
         let outcome: ApplyResult.Outcome
         do {
             let destination = try trash(URL(fileURLWithPath: file.path, isDirectory: false))
             var arrived = stat()
             // A file swapped in at the last instant would show here. The Trash may
             // not be readable, and then there is nothing to compare.
-            if let destination, lstat(destination.path, &arrived) == 0, UInt64(arrived.st_ino) != file.inode {
+            if let destination, lstat(destination.path, &arrived) == 0, !Self.isSame(arrived, file) {
                 let message = "o que chegou à Lixeira não é o arquivo conferido, confira lá"
                 entry.outcome = .partial
                 entry.detail = message
@@ -119,8 +142,40 @@ public struct FileTrasher: Sendable {
         return outcome
     }
 
-    /// Why `file` may not be moved now, or `nil`.
+    private static func isSame(_ info: stat, _ file: FoundFile) -> Bool {
+        UInt64(truncatingIfNeeded: info.st_dev) == file.device && UInt64(info.st_ino) == file.inode
+    }
+
+    private static func isUnchanged(_ info: stat, _ file: FoundFile) -> Bool {
+        info.st_mode & S_IFMT == S_IFREG && isSame(info, file) && info.st_size == file.length
+            && FileScanner.date(info.st_mtimespec) == file.modified
+    }
+
+    /// The path leads, through no link, to the very file that was checked.
+    private static func isStill(_ file: FoundFile) -> Bool {
+        let components = SafetyFS.split(file.path)
+        guard let name = components.last else { return false }
+        let parent = open(
+            SafetyFS.join(components.dropLast()), O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard parent >= 0 else { return false }
+        defer { close(parent) }
+        var info = stat()
+        return fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && isUnchanged(info, file)
+    }
+
+    /// Flags that stop a move: locked in Finder, or append only.
+    private static let lockedFlags = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
+
+    /// Why `file` may not be moved now, or `nil`. Never makes iCloud download anything.
     private func refusal(_ file: FoundFile, processes: InUseSnapshot) -> String? {
+        do {
+            return try Remover.withoutDownloads { check(file, processes: processes) }
+        } catch {
+            return Self.describe(error)
+        }
+    }
+
+    private func check(_ file: FoundFile, processes: InUseSnapshot) -> String? {
         let url = URL(fileURLWithPath: file.path, isDirectory: false)
         do {
             try PathGuard(
@@ -137,9 +192,8 @@ public struct FileTrasher: Sendable {
         guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             return "Não é mais um arquivo comum."
         }
-        guard UInt64(truncatingIfNeeded: info.st_dev) == file.device, UInt64(info.st_ino) == file.inode,
-            info.st_size == file.length, FileScanner.date(info.st_mtimespec) == file.modified
-        else { return "Mudou desde a varredura." }
+        guard Self.isUnchanged(info, file) else { return "Mudou desde a varredura." }
+        guard info.st_flags & Self.lockedFlags == 0 else { return "Está bloqueado no Finder." }
         guard info.st_flags & UInt32(UF_HIDDEN | SF_DATALESS) == 0,
             !url.lastPathComponent.hasPrefix(".")
         else { return "O arquivo ficou oculto ou só está no iCloud." }
@@ -151,7 +205,7 @@ public struct FileTrasher: Sendable {
         }
         // A working directory cannot be a file, so only open files count.
         if let process = processes.users(of: file.path, project: file.path).first {
-            return "Em uso pelo processo \(process.command) (pid \(process.pid)). Feche-o e tente de novo."
+            return process.refusal
         }
         return nil
     }

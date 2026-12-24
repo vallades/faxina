@@ -28,7 +28,7 @@ struct LogCommand: ParsableCommand {
         let shown = Array(removals.prefix(limit ?? removals.count))
 
         let rows = [["DATA", "RESULTADO", "TAMANHO", "CAMINHO"]]
-            + shown.map { [DisplayText.dateTime($0.date), name(of: $0.outcome), DisplayText.size($0.size), DisplayText.path($0.path)] }
+            + shown.map { [DisplayText.dateTime($0.date), name(of: $0), DisplayText.size($0.size), DisplayText.path($0.path)] }
         let formatted = table(rows, rightAligned: [2])
 
         var lines = [formatted[0]]
@@ -50,13 +50,13 @@ struct LogCommand: ParsableCommand {
 
     // MARK: - Formatting
 
-    private static func name(of outcome: HistoryEntry.Outcome) -> String {
-        switch outcome {
+    private static func name(of entry: HistoryEntry) -> String {
+        switch entry.outcome {
         case .started: "em andamento ou interrompido"
         case .deleted: "apagado"
         case .trashed: "na Lixeira"
         case .failed: "falhou"
-        case .partial: "apagado em parte"
+        case .partial: entry.action == .trash ? "na Lixeira, confira" : "apagado em parte"
         }
     }
 

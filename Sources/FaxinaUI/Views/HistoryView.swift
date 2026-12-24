@@ -100,7 +100,7 @@ private struct HistoryRow: View {
 
     /// Where the item is in the Trash, while it is still there.
     private var trashedItem: URL? {
-        guard entry.outcome == .trashed, let path = entry.trashPath,
+        guard let path = entry.trashPath,
             // Does not follow symbolic links.
             (try? FileManager.default.attributesOfItem(atPath: path)) != nil
         else { return nil }
@@ -113,7 +113,7 @@ private struct HistoryRow: View {
         case .deleted: "apagado"
         case .trashed: "na Lixeira"
         case .failed: "falhou"
-        case .partial: "apagado em parte"
+        case .partial: entry.action == .trash ? "na Lixeira, confira" : "apagado em parte"
         }
     }
 

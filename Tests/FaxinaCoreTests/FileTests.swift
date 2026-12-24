@@ -11,7 +11,7 @@ private struct FileSandbox {
     let history: HistoryStore
 
     init() throws {
-        let url = TestDirectory.base.appendingPathComponent("faxina-files-\(UUID().uuidString)", isDirectory: true)
+        let url = TestDirectory.base.appendingPathComponent("faxina-files-\(UUID().uuidString).noindex", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         base = try #require(SafetyFS.realPath(url.path))
         history = HistoryStore(fileURL: URL(fileURLWithPath: base + "/history.jsonl"))
@@ -91,8 +91,16 @@ private struct FileSandbox {
         for path in [
             "home/Library/x.mov", "home/.hidden/x.mov", "home/Docs/.x.mov", "home/Docs/Photos.photoslibrary/x.mov",
             "home/Docs/Tool.app/Contents/x.mov", "home/Docs/web/node_modules/x.mov", "home/Docs/env/x.mov",
-            "home/Docs/repo/x.mov",
+            "home/Docs/repo/x.mov", "home/Docs/bare.git/objects/pack/x.mov", "home/Docs/conda/lib/x.mov",
+            "home/Docs/Book.scriv/x.mov", "home/Docs/flagged/x.mov", "home/Docs/flagged.mov",
         ] { try box.file(path) }
+        try box.file("home/Docs/bare.git/HEAD", kilobytes: 1)
+        try box.folder("home/Docs/bare.git/refs")
+        try box.folder("home/Docs/conda/conda-meta")
+        #expect(chflags(box.path("home/Docs/flagged"), UInt32(UF_HIDDEN)) == 0)
+        #expect(chflags(box.path("home/Docs/flagged.mov"), UInt32(UF_HIDDEN)) == 0)
+        // Dotfiles kept in Git must not hide the whole home folder.
+        try box.folder("home/.git")
         try box.folder("home/Docs/repo/.git")
         try box.file("home/Docs/env/pyvenv.cfg", kilobytes: 1)
 
@@ -110,6 +118,21 @@ private struct FileSandbox {
         #expect(result.files.map(\.path) == [box.path("home/Docs/other.mov")])
         #expect(result.filesRead == 1)
         #expect(try await box.found(protected: ["home/Docs/other.mov"]) == ["home/Docs/keep/x.mov"])
+    }
+
+    @Test func aFolderProtectedAboveHomeUnderAnotherNameCounts() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.file("home/Docs/x.mov")
+        let config = Config(
+            roots: [], protectedPaths: ["/System/Volumes/Data" + box.base], idleDays: 30, rules: [],
+            fileRoots: [box.path("home/Docs")])
+        try #require(FileManager.default.fileExists(atPath: config.protectedPaths[0]))
+
+        let result = try await FileScanner(config: config, minimumSize: 50_000, home: box.home).scan()
+
+        #expect(result.filesRead == 0)
+        #expect(result.refusedRoots.map(\.reason) == ["pasta protegida"])
     }
 
     @Test func linksAreNotFollowed() async throws {
@@ -222,7 +245,7 @@ private struct FileSandbox {
     }
 
     /// Each change happens between the scan and the review.
-    @Test(arguments: ["content", "replaced", "link", "gone", "folderLink", "protected", "otherRoots", "repository"])
+    @Test(arguments: ["content", "replaced", "link", "gone", "folderLink", "protected", "otherRoots", "repository", "locked", "hidden"])
     func refusesWhatChangedSinceTheScan(_ change: String) async throws {
         let box = try FileSandbox()
         defer { box.remove() }
@@ -252,12 +275,18 @@ private struct FileSandbox {
                 atPath: box.path("home/Docs/in"), withDestinationPath: box.path("home/moved"))
         case "protected":
             trasher = box.trasher(protected: ["home/Docs/in"])
+        case "locked":
+            #expect(chflags(path, UInt32(UF_IMMUTABLE)) == 0)
+        case "hidden":
+            #expect(chflags(path, UInt32(UF_HIDDEN)) == 0)
         case "otherRoots":
             try box.folder("home/Other")
             trasher = box.trasher(["home/Other"])
         default:
             try box.folder("home/Docs/in/.git")
         }
+
+        defer { chflags(path, 0) }
 
         let review = try trasher.review(files)
         #expect(review.items.isEmpty)
@@ -294,6 +323,11 @@ private struct FileSandbox {
         #expect(box.exists("home/Docs/x.mov"))
     }
 
+    @Test func theIndexerIsWaitedForNotClosed() {
+        #expect(!OpenProcess(pid: 1, command: "mdworker_shared", path: "/x").refusal.contains("Feche"))
+        #expect(OpenProcess(pid: 1, command: "tail", path: "/x").refusal.contains("Feche"))
+    }
+
     @Test func aFileSwappedAtTheLastInstantIsReported() async throws {
         let box = try FileSandbox()
         defer { box.remove() }
@@ -312,6 +346,52 @@ private struct FileSandbox {
             return
         }
         #expect(try box.history.entries().last?.outcome == .partial)
+    }
+
+    /// Between the history entry and the move, the last moment that can be checked.
+    @Test func aFolderSwappedAfterTheHistoryEntryIsNotFollowed() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.file("home/Docs/in/x.mov")
+        try box.file("home/secret/x.mov")
+        let files = try await box.scan().files
+        let folder = box.path("home/Docs/in")
+        let aside = box.path("home/aside")
+        let secret = box.path("home/secret")
+        let trasher = FileTrasher(
+            config: box.config(protected: ["home/secret"]), history: box.history,
+            trash: { url in
+                Issue.record("reached the Trash with \(url.path)")
+                return nil
+            }, inUse: InUseGuard(), home: box.home,
+            willMove: {
+                try? FileManager.default.moveItem(atPath: folder, toPath: aside)
+                try? FileManager.default.createSymbolicLink(atPath: folder, withDestinationPath: secret)
+            })
+
+        let results = try trasher.apply(FileReview(items: files, refused: []))
+
+        guard case .refused = try #require(results.first).outcome else {
+            Issue.record("not refused: \(results)")
+            return
+        }
+        #expect(box.exists("home/secret/x.mov") && box.exists("home/aside/x.mov"))
+        #expect(try box.history.entries().map(\.outcome) == [.started, .failed])
+    }
+
+    @Test func cancellingStopsBetweenTwoFiles() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.file("home/Docs/a.mov", kilobytes: 200)
+        try box.file("home/Docs/b.mov")
+        let files = try await box.scan().files
+        let trasher = box.trasher(beforeMoving: { _ in withUnsafeCurrentTask { $0?.cancel() } })
+
+        let results = try await Task { try trasher.apply(FileReview(items: files, refused: [])) }.value
+
+        #expect(results.map(\.file.path) == [box.path("home/Docs/a.mov")])
+        #expect(!box.exists("home/Docs/a.mov"))
+        #expect(box.exists("home/Docs/b.mov"))
     }
 
     @Test func aTrashThatFailsLeavesTheFileInPlace() async throws {

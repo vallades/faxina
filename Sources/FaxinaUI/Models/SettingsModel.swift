@@ -81,7 +81,7 @@ public final class SettingsModel {
         edit(&next)
         guard next != previous else { return }
         guard !isLocked() else {
-            errorMessage = "Espere a limpeza terminar para mudar os ajustes."
+            errorMessage = "Espere terminar o que está em andamento para mudar os ajustes."
             return
         }
         do {

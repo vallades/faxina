@@ -17,7 +17,7 @@ struct Sandbox: Sendable {
     init() throws {
         let base = ProcessInfo.processInfo.environment["FAXINA_TEST_DIR"].flatMap { $0.isEmpty ? nil : $0 }
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
-        let folder = base.appendingPathComponent("faxina-ui-\(UUID().uuidString)", isDirectory: true)
+        let folder = base.appendingPathComponent("faxina-ui-\(UUID().uuidString).noindex", isDirectory: true)
         for name in ["work", "trash"] {
             try FileManager.default.createDirectory(
                 at: folder.appendingPathComponent(name), withIntermediateDirectories: true)

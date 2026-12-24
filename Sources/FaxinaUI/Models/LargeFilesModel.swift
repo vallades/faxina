@@ -51,6 +51,8 @@ public final class LargeFilesModel {
     private let scannedSize: Int64
     private var trasher: FileTrasher?
     private var scanning: Task<FileScanResult, any Error>?
+    private var moving: Task<[FileResult], any Error>?
+    public private(set) var isStopping = false
     /// Changes whenever what is running stops mattering.
     private var generation = 0
 
@@ -104,7 +106,7 @@ public final class LargeFilesModel {
         return files.filter { file in
             (kind == nil || file.kind == kind)
                 && file.size >= minimumSize.rawValue
-                && (age == .any || (file.lastUsed ?? file.modified) < limit)
+                && (age == .any || file.lastActivity < limit)
         }
     }
 
@@ -163,15 +165,27 @@ public final class LargeFilesModel {
         let run = start(.moving(review))
         self.trasher = nil
         let report = reporter(run)
+        isStopping = false
+        let task = Task.detached { try trasher.apply(review, progress: report) }
+        moving = task
+        defer { moving = nil }
         do {
-            let results = try await Task.detached { try trasher.apply(review, progress: report) }.value
-            finish(review, results, stoppedEarly: false)
+            let results = try await task.value
+            finish(review, results, stoppedEarly: results.count < review.items.count)
         } catch {
             errorMessage = message(for: error)
             var done: [FileResult] = []
             if case FileTrasher.Failure.historyUnavailable(_, let results) = error { done = results }
             finish(review, done, stoppedEarly: true)
         }
+    }
+
+    /// Leaves the files not reached yet where they are. The one being moved now
+    /// finishes first.
+    public func stop() {
+        guard isMoving else { return }
+        isStopping = true
+        moving?.cancel()
     }
 
     /// What left its place is no longer listed nor chosen.

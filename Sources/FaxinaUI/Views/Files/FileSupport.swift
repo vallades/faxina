@@ -46,7 +46,7 @@ enum FileText {
 
     /// Says "sem abrir" only when the system knows when it was last opened.
     static func age(_ file: FoundFile, now: Date = Date()) -> String {
-        if let used = file.lastUsed { return "sem abrir " + since(used, now: now) }
+        if let used = file.lastUsed, used >= file.modified { return "sem abrir " + since(used, now: now) }
         return "alterado " + since(file.modified, now: now)
     }
 

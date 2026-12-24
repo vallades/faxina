@@ -40,6 +40,10 @@ public struct FoundFile: Sendable, Equatable, Identifiable {
     public var sharesSpace: Bool
 
     public var id: String { path }
+
+    /// The latest sign that someone cares about it: many programs change a file
+    /// without the system counting it as opened.
+    public var lastActivity: Date { max(lastUsed ?? modified, modified) }
 }
 
 public struct FileScanResult: Sendable, Equatable {

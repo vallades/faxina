@@ -28,6 +28,14 @@ struct FileConfirmationView: View {
                 Text("Ficam como estão (\(review.refused.count))").font(.system(size: 13, weight: .bold))
                 rows(review.refused.map { ($0.path, $0.reason) }).frame(maxHeight: 150)
             }
+            if !review.items.isEmpty {
+                Text(
+                    "Se a pasta é sincronizada (iCloud Drive, por exemplo), o arquivo também sai dos seus outros aparelhos."
+                )
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 Spacer()
                 Button("Cancelar") { model.cancel() }

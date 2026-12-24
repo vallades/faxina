@@ -35,7 +35,17 @@ struct LargeFilesView: View {
         case .results, .confirming:
             FileResultsView(model: model)
         case .moving:
-            CleanupProgressView(title: "Movendo para a Lixeira…", progress: model.progress, cancel: nil)
+            VStack(spacing: 0) {
+                CleanupProgressView(
+                    title: "Movendo para a Lixeira…", progress: model.progress, cancel: nil)
+                Button(model.isStopping ? "Parando…" : "Parar") { model.stop() }
+                    .buttonStyle(CapsuleButtonStyle())
+                    .disabled(model.isStopping)
+                Text("O que já foi para a Lixeira continua lá.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+                    .padding(.top, 8)
+            }
         case .done(let review, let results, let stoppedEarly):
             FileDoneView(state: state, review: review, results: results, stoppedEarly: stoppedEarly)
         }

@@ -118,6 +118,83 @@ import Testing
         #expect(box.exists("home/Docs/a.mov") && box.exists("home/Docs/b.zip"))
     }
 
+    @Test func stoppingKeepsTheFilesNotReached() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        _ = try model(box)
+        @MainActor final class Holder { var model: LargeFilesModel? }
+        let holder = Holder()
+        var environment = box.environment
+        let trash = environment.trash
+        environment.trash = { url in
+            // The first file is on its way when the button is pressed.
+            DispatchQueue.main.sync { MainActor.assumeIsolated { holder.model?.stop() } }
+            return try trash(url)
+        }
+        let model = LargeFilesModel(environment: environment, scannedSize: 50_000)
+        holder.model = model
+        await model.scan()
+        for file in model.result?.files ?? [] { model.set(file, selected: true) }
+        await model.review()
+
+        await model.confirm()
+
+        guard case .done(let review, let results, stoppedEarly: true) = model.phase else {
+            Issue.record("not stopped: \(model.phase)")
+            return
+        }
+        #expect(results.count == 1)
+        #expect(LargeFilesModel.kept(review, results).count == 1)
+        #expect(model.result?.files.count == 1)
+    }
+
+    /// The configuration is read right after the phase changes, on the main actor:
+    /// the exact moment to give up, without depending on how fast the disk is.
+    @Test func whatWasCancelledNeverShowsUpLater() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        _ = try model(box)
+        @MainActor final class Holder {
+            var model: LargeFilesModel?
+            var interrupt: (LargeFilesModel) -> Void = { _ in }
+        }
+        let holder = Holder()
+        var environment = box.environment
+        let (scanConfig, applyConfig) = (environment.scanConfig, environment.applyConfig)
+        environment.scanConfig = {
+            MainActor.assumeIsolated { if let model = holder.model { holder.interrupt(model) } }
+            return try scanConfig()
+        }
+        environment.applyConfig = {
+            MainActor.assumeIsolated { if let model = holder.model { holder.interrupt(model) } }
+            return try applyConfig()
+        }
+        let model = LargeFilesModel(environment: environment, scannedSize: 50_000)
+        holder.model = model
+
+        holder.interrupt = { model in
+            #expect(model.phase == .scanning)
+            model.cancel()
+        }
+        await model.scan()
+        #expect(model.phase == .idle)
+        #expect(model.result == nil)
+        #expect(model.errorMessage == nil)
+
+        holder.interrupt = { _ in }
+        await model.scan()
+        model.set(try #require(model.result?.files.first), selected: true)
+        holder.interrupt = { model in
+            #expect(model.phase == .checking)
+            model.reset()
+        }
+        await model.review()
+        #expect(model.phase == .idle)
+        await model.confirm()
+        #expect(model.phase == .idle)
+        #expect(box.exists("home/Docs/a.mov") && box.exists("home/Docs/b.zip"))
+    }
+
     @Test func filtersCombine() throws {
         let box = try Sandbox()
         defer { box.remove() }
@@ -139,6 +216,11 @@ import Testing
         #expect(model.filtered(files, now: now).map(\.path) == ["/old.mov"])
         model.minimumSize = .fifty
         #expect(model.filtered(files, now: now).map(\.path) == ["/old.mov", "/small.mov"])
+
+        // Changed yesterday by a program that never "opened" it.
+        let working = file("vm.mov", 600_000_000, days: 1, used: 800)
+        #expect(model.filtered([working], now: now).isEmpty)
+        #expect(FileText.age(working, now: now) == "alterado há 1 dia")
 
         #expect(FileText.age(files[0], now: now).hasPrefix("alterado há 1 ano"))
         #expect(FileText.age(files[1], now: now) == "sem abrir há 2 dias")

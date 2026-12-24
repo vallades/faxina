@@ -268,7 +268,7 @@ public struct Applier: Sendable {
         guard let process = processes.users(of: candidate.path, project: project).first else {
             return nil
         }
-        return "Em uso pelo processo \(process.command) (pid \(process.pid)). Feche-o e tente de novo."
+        return process.refusal
     }
 
     private static func describe(_ error: any Error) -> String {

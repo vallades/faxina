@@ -17,6 +17,14 @@ public struct OpenProcess: Equatable, Sendable {
         self.command = command
         self.path = path
     }
+
+    /// Why its presence stops a removal. The indexer cannot be closed, only waited for.
+    var refusal: String {
+        if ["mdworker", "mdworker_shared"].contains(command) {
+            return "O Spotlight está lendo isto agora. Espere um pouco e tente de novo."
+        }
+        return "Em uso pelo processo \(command) (pid \(pid)). Feche-o e tente de novo."
+    }
 }
 
 /// What processes have open at one moment.

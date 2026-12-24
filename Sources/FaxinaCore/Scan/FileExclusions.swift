@@ -31,9 +31,11 @@ struct FileExclusions: Sendable {
     /// Folders that the Finder shows as one file. Listed here because the system
     /// only recognizes the ones whose app is installed.
     static let packageExtensions: Set<String> = [
-        "app", "appex", "aplibrary", "band", "bundle", "dvdmedia", "fcpbundle", "framework",
-        "imovielibrary", "kext", "logicx", "lrdata", "musiclibrary", "photolibrary",
-        "photoslibrary", "playground", "plugin", "pvm", "rtfd", "sparsebundle", "theater",
+        "app", "appex", "aplibrary", "backupbundle", "band", "bundle", "dvdmedia", "dvdproj",
+        "fcpbundle", "framework",
+        "imovielibrary", "kext", "key", "logicx", "lrdata", "musiclibrary", "numbers", "oo3",
+        "pages", "parallels", "photolibrary",
+        "photoslibrary", "playground", "plugin", "pvm", "rtfd", "scriv", "sparsebundle", "theater",
         "tvlibrary", "utm", "vmwarevm", "xcodeproj", "xcworkspace",
     ]
 
@@ -63,14 +65,22 @@ struct FileExclusions: Sendable {
         if SafetyFS.folded(components) == SafetyFS.folded(home + ["Library"]) { return "pasta do sistema" }
         if Self.dependencyFolders.contains(name) { return "pasta de dependências" }
         if Self.isPackage(path, name: name) { return "pacote de um app" }
-        if exists(path + "/.git") { return "repositório Git" }
-        if exists(path + "/pyvenv.cfg") { return "ambiente Python" }
+        if exists(path + "/.git") || isBareRepository(path) { return "repositório Git" }
+        if exists(path + "/pyvenv.cfg") || exists(path + "/conda-meta") { return "ambiente Python" }
         return nil
     }
 
     /// `reason(folder:)` for every folder from the home folder (or the volume) down
     /// to `components`.
     func reason(downTo components: [String]) -> String? {
+        // Also above the home folder, whatever the spelling the protected path uses.
+        for count in 0...components.count {
+            let folder = Array(components.prefix(count))
+            guard case .success(let info) = SafetyFS.lstat(SafetyFS.join(folder)) else {
+                return "não foi possível ler a pasta"
+            }
+            if isProtected(folder, id: info.id) { return "pasta protegida" }
+        }
         let base: Int
         if SafetyFS.folded(components).starts(with: SafetyFS.folded(home)) {
             base = home.count
@@ -83,6 +93,11 @@ struct FileExclusions: Sendable {
             if let reason = reason(folder: Array(components.prefix(count))) { return reason }
         }
         return nil
+    }
+
+    /// The folder is itself the repository, with no `.git` inside.
+    private func isBareRepository(_ path: String) -> Bool {
+        ["HEAD", "objects", "refs"].allSatisfy { exists(path + "/" + $0) }
     }
 
     private func exists(_ path: String) -> Bool {

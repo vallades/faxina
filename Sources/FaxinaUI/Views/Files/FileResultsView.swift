@@ -83,7 +83,7 @@ struct FileResultsView: View {
     @ViewBuilder private var notes: some View {
         if let result = model.result {
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(FileText.files(result.filesRead)) lidos.")
+                Text("Arquivos lidos: \(result.filesRead).")
                 ForEach(result.refusedRoots, id: \.path) { root in
                     Text("Não verificada: \(DisplayText.path(root.path)) (\(DisplayText.printable(root.reason))).")
                         .foregroundStyle(Theme.amber)

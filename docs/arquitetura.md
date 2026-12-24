@@ -66,8 +66,8 @@ Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, 
 
 - Só procura nas pastas de `fileRoots`, vazias por padrão, dentro da pasta pessoal ou num disco externo.
 - Não lê pastas protegidas, `~/Library`, pastas ocultas, pacotes (biblioteca do Fotos, apps, projetos de vídeo), repositórios Git nem pastas de dependências. Ignora o que só está no iCloud, para não baixar nada.
-- Logo antes de mover cada arquivo, confere de novo: pastas permitidas e protegidas, nenhum link no caminho, mesmo arquivo, tamanho e data da varredura, e nenhum processo com ele aberto.
-- "Sem abrir há" vem do Spotlight. Sem esse dado, a tela diz "alterado há".
+- Logo antes de mover cada arquivo, confere de novo: pastas permitidas e protegidas, nenhum link no caminho, mesmo arquivo, tamanho e data da varredura, e nenhum processo com ele aberto. O arquivo é conferido mais uma vez depois de gravar o histórico. A Lixeira do sistema só aceita um caminho, então resta um intervalo mínimo em que outro programa pode trocá-lo; se isso acontecer, o resultado avisa.
+- "Sem abrir há" vem do Spotlight. Sem esse dado, ou se o arquivo foi alterado depois, a tela diz "alterado há".
 
 A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso.
 

@@ -13,6 +13,16 @@ struct FileDoneView: View {
         results.filter { if case .trashed = $0.outcome { true } else { false } }.map(\.file)
     }
 
+    /// Something is in the Trash, even if it is not what was expected.
+    private var touched: Bool {
+        results.contains {
+            switch $0.outcome {
+            case .trashed, .partial, .deleted: true
+            case .refused, .failed: false
+            }
+        }
+    }
+
     private var pending: [(path: String, reason: String)] {
         results.compactMap { result in
             switch result.outcome {
@@ -30,7 +40,7 @@ struct FileDoneView: View {
             if pending.isEmpty && !stoppedEarly { Art(name: .clean, side: 110) }
             Text(
                 pending.isEmpty && !stoppedEarly
-                    ? "Pronto" : (moved.isEmpty ? "Nada foi movido" : "Terminou com pendências")
+                    ? "Pronto" : (touched ? "Terminou com pendências" : "Nada foi movido")
             )
             .font(.system(size: 26, weight: .bold))
             if !moved.isEmpty {
