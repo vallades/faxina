@@ -17,11 +17,16 @@ private struct Sandbox: Sendable {
     init() throws {
         let base = ProcessInfo.processInfo.environment["FAXINA_TEST_DIR"].flatMap { $0.isEmpty ? nil : $0 }
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
-        root = base.appendingPathComponent("faxina-ui-\(UUID().uuidString)", isDirectory: true)
-            .resolvingSymlinksInPath()
-        for folder in ["work", "trash"] {
-            try FileManager.default.createDirectory(at: url(folder), withIntermediateDirectories: true)
+        let folder = base.appendingPathComponent("faxina-ui-\(UUID().uuidString)", isDirectory: true)
+        for name in ["work", "trash"] {
+            try FileManager.default.createDirectory(
+                at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
         }
+        // The scan reports physical paths. Foundation leaves `/var` unresolved
+        // in the system temporary folder, so ask the system.
+        let physical = try #require(realpath(folder.path, nil))
+        defer { free(physical) }
+        root = URL(fileURLWithPath: String(cString: physical), isDirectory: true)
     }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
