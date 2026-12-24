@@ -7,7 +7,7 @@
 | Linguagem | Swift |
 | Projeto | um Swift Package |
 | Linha de comando | `swift-argument-parser`, única dependência externa |
-| Interface (planejada) | SwiftUI, com `MenuBarExtra` na barra de menus |
+| Interface | SwiftUI; a barra de menus (`MenuBarExtra`) ainda é planejada |
 | Regras | JSON editável |
 | Estado e histórico | JSON, sem banco |
 | Privilégio | nenhum: sem root e sem helper |
@@ -15,7 +15,7 @@
 ## Camadas
 
 ```
-CLI (hoje)        App SwiftUI (planejado)        Servidor MCP (opcional)
+CLI               App SwiftUI                    Servidor MCP (opcional)
      └──────────────────────┬──────────────────────────┘
                         FaxinaCore
       Regras → Scanners → Medidor → Plano → Guarda → Ações → Log
@@ -32,7 +32,20 @@ CLI (hoje)        App SwiftUI (planejado)        Servidor MCP (opcional)
 | `Store/` | configuração, planos e histórico | pronto |
 | `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
 
-No app entram dois módulos: **Monitor** (amostras de CPU, memória, disco, rede e bateria) e **Alertas** (limites, agenda e notificações).
+## O app
+
+| Módulo | O que tem |
+|---|---|
+| `Sources/FaxinaUI` | modelos de estado, tema e telas |
+| `Sources/FaxinaApp` | só a entrada do app |
+
+O app **não tem caminho próprio de remoção**: entrega ao `Applier` o plano reduzido ao que foi marcado, mostra o que ele devolve e só então manda aplicar. A confirmação é um botão que não responde ao Enter. Se a configuração mudar entre a conferência e a confirmação, nada é removido; durante a limpeza, os ajustes não mudam pelo app (uma edição feita por fora só vale na próxima).
+
+O app grava `roots`, `protectedPaths` e `idleDays` em `~/.faxina/config.json`: troca só o que mudou, guarda uma cópia anterior em `config.json.bak`, não sobrescreve arquivo quebrado, link ou alteração feita por fora, e tirar uma pasta protegida pede confirmação.
+
+`scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
+
+No app ainda entram dois módulos: **Monitor** (amostras de CPU, memória, disco, rede e bateria) e **Alertas** (limites, agenda e notificações).
 
 ## Segurança na hora de agir
 

@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "FaxinaCore", targets: ["FaxinaCore"]),
+        .executable(name: "FaxinaApp", targets: ["FaxinaApp"]),
         .executable(name: "faxina", targets: ["faxina"]),
     ],
     dependencies: [
@@ -23,7 +24,15 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
-        .target(name: "FaxinaUI", dependencies: ["FaxinaCore"]),
+        .target(
+            name: "FaxinaUI",
+            dependencies: ["FaxinaCore"],
+            resources: [
+                .copy("Resources/art-broom.png"), .copy("Resources/art-clean.png"),
+                .copy("Resources/art-history.png"), .copy("Resources/art-nothing.png"),
+            ]
+        ),
+        .executableTarget(name: "FaxinaApp", dependencies: ["FaxinaUI"]),
         .testTarget(name: "FaxinaCoreTests", dependencies: ["FaxinaCore"]),
         .testTarget(name: "FaxinaUITests", dependencies: ["FaxinaUI", "FaxinaCore"]),
     ]

@@ -1,0 +1,36 @@
+import FaxinaCore
+import SwiftUI
+
+/// The window: the first run screen, or the sidebar and the chosen screen.
+public struct RootView: View {
+    let state: AppState
+
+    public init(state: AppState) {
+        self.state = state
+    }
+
+    public var body: some View {
+        ZStack {
+            Backdrop()
+            if state.showingOnboarding {
+                OnboardingView(state: state)
+            } else {
+                HStack(spacing: 0) {
+                    Sidebar(state: state)
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .preferredColorScheme(.dark)
+        .frame(minWidth: 940, minHeight: 640)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch state.section {
+        case .projects: CleanupView(state: state)
+        case .history: HistoryView(model: state.history)
+        case .settings: SettingsView(state: state)
+        }
+    }
+}
