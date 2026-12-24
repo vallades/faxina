@@ -1,0 +1,181 @@
+import FaxinaCore
+import Foundation
+import Observation
+
+/// The cleaning flow: scan, choose, check again, confirm, clean.
+///
+/// It has no way of its own to remove anything. The choice narrows the plan,
+/// `Applier.review` checks it again, and only that review can be applied.
+@MainActor @Observable
+public final class CleanupModel {
+    public enum Phase: Equatable {
+        case idle
+        case scanning
+        case results(Plan)
+        /// The chosen folders are being checked again, before asking.
+        case checking(Plan)
+        case confirming(Plan, Review)
+        case cleaning(Plan, Review)
+        case done(Plan, [ApplyResult])
+    }
+
+    public private(set) var phase: Phase = .idle
+    /// Paths of the chosen folders.
+    public private(set) var selection: Set<String> = []
+    /// The last thing the engine said it was doing, in Portuguese.
+    public private(set) var progress = ""
+    public var errorMessage: String?
+
+    private let environment: AppEnvironment
+    private var applier: Applier?
+    /// Changes whenever what is running stops mattering.
+    private var generation = 0
+
+    public init(environment: AppEnvironment = .live) {
+        self.environment = environment
+    }
+
+    /// While true, quitting would cut a removal in half.
+    public var isCleaning: Bool {
+        if case .cleaning = phase { true } else { false }
+    }
+
+    public var plan: Plan? {
+        switch phase {
+        case .idle, .scanning: nil
+        case .results(let plan), .checking(let plan), .confirming(let plan, _), .cleaning(let plan, _), .done(let plan, _):
+            plan
+        }
+    }
+
+    // MARK: - Scan
+
+    public func scan() async {
+        guard !isCleaning else { return }
+        let run = start(.scanning)
+        do {
+            let config = try environment.scanConfig()
+            try ConfigStore.validate(config)
+            let plan = try await DependencyScanner(config: config).scan(progress: reporter(run))
+            guard run == generation else { return }
+            selection = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
+            phase = .results(plan)
+            // As the command line does, so that `faxina show` can read it.
+            do {
+                try environment.plans.save(plan)
+            } catch {
+                errorMessage = message(for: error)
+            }
+        } catch {
+            guard run == generation else { return }
+            phase = .idle
+            errorMessage = message(for: error)
+        }
+    }
+
+    // MARK: - Choice
+
+    /// What would be done with it: only certain things are deleted for good.
+    public nonisolated static func action(for candidate: Candidate) -> ActionKind {
+        Applier.action(planned: candidate, current: candidate) ?? candidate.action
+    }
+
+    public func isSelected(_ candidate: Candidate) -> Bool {
+        selection.contains(candidate.path)
+    }
+
+    public func set(_ candidates: [Candidate], selected: Bool) {
+        guard case .results = phase else { return }
+        if selected {
+            selection.formUnion(candidates.map(\.path))
+        } else {
+            selection.subtract(candidates.map(\.path))
+        }
+    }
+
+    public var selectedCandidates: [Candidate] {
+        plan?.candidates.filter(isSelected) ?? []
+    }
+
+    /// An upper bound, as every size shown.
+    public var selectedSize: Int64 {
+        selectedCandidates.reduce(0) { $0 + $1.realSize }
+    }
+
+    // MARK: - Check, confirm, clean
+
+    public func review() async {
+        guard case .results(let plan) = phase, !selectedCandidates.isEmpty else { return }
+        var chosen = plan
+        chosen.candidates = selectedCandidates
+        let run = start(.checking(plan))
+        do {
+            let config = try environment.applyConfig()
+            try ConfigStore.validate(config)
+            let applier = Applier(config: config, history: environment.history, remover: environment.remover)
+            let review = try await applier.review(chosen, progress: reporter(run))
+            guard run == generation else { return }
+            self.applier = applier
+            phase = .confirming(plan, review)
+        } catch {
+            guard run == generation else { return }
+            phase = .results(plan)
+            errorMessage = message(for: error)
+        }
+    }
+
+    /// The only path to `Applier.apply`: from the confirmation on screen.
+    public func confirm() async {
+        guard case .confirming(let plan, let review) = phase, !review.items.isEmpty, let applier else { return }
+        let run = start(.cleaning(plan, review))
+        self.applier = nil
+        do {
+            let results = try await applier.apply(review, progress: reporter(run))
+            phase = .done(plan, results)
+        } catch ApplyError.historyUnavailable(let detail, let done) {
+            errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
+            phase = .done(plan, done)
+        } catch {
+            errorMessage = message(for: error)
+            phase = .results(plan)
+        }
+    }
+
+    /// Gives up what has not acted yet. Removing cannot be interrupted here.
+    public func cancel() {
+        switch phase {
+        case .scanning:
+            _ = start(.idle)
+        case .checking(let plan), .confirming(let plan, _):
+            _ = start(.results(plan))
+        case .idle, .results, .cleaning, .done:
+            break
+        }
+        applier = nil
+    }
+
+    /// Forgets the results, after the configuration changed.
+    public func reset() {
+        guard !isCleaning else { return }
+        _ = start(.idle)
+        applier = nil
+        selection = []
+    }
+
+    private func start(_ next: Phase) -> Int {
+        generation += 1
+        phase = next
+        progress = ""
+        errorMessage = nil
+        return generation
+    }
+
+    private func reporter(_ run: Int) -> @Sendable (String) -> Void {
+        { [weak self] text in
+            Task { @MainActor in
+                guard let self, run == self.generation else { return }
+                self.progress = DisplayText.printable(text)
+            }
+        }
+    }
+}

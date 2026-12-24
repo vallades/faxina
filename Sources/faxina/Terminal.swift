@@ -1,3 +1,4 @@
+import FaxinaCore
 import Foundation
 
 func configURL(_ path: String?) -> URL? {
@@ -10,11 +11,7 @@ func printError(_ message: String) {
 
 /// File names may hold newlines or escape sequences: never send them raw to the terminal.
 func printable(_ text: String) -> String {
-    var result = String.UnicodeScalarView()
-    for scalar in text.unicodeScalars {
-        result.append(scalar.properties.generalCategory == .control ? "?" : scalar)
-    }
-    return String(result)
+    DisplayText.printable(text)
 }
 
 /// Progress on stderr: one rewritten line on a terminal, plain lines otherwise.

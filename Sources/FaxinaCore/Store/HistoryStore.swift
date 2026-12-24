@@ -146,6 +146,12 @@ public struct HistoryStore: Sendable {
         if info.st_size == 0, fsync(directory) != 0 { throw systemFailure() }
     }
 
+    /// One entry per operation (the last one written), newest first.
+    public static func latestPerOperation(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        var seen: Set<String> = []
+        return entries.reversed().filter { seen.insert($0.operationID).inserted }
+    }
+
     /// Oldest first, in the order they were appended. Lines that cannot be read
     /// (cut short or damaged) are skipped.
     public func entries() throws -> [HistoryEntry] {

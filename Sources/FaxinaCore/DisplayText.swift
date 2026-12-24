@@ -1,0 +1,48 @@
+import Foundation
+
+/// How sizes, paths and dates are written, the same in the command line and in the app.
+public enum DisplayText {
+    /// Decimal units, as in Finder, with a decimal comma.
+    public static func size(_ bytes: Int64) -> String {
+        guard bytes >= 1000 else { return "\(bytes) B" }
+        var value = Double(bytes)
+        var unit = 0
+        let units = ["B", "kB", "MB", "GB", "TB"]
+        while value >= 999.95 && unit < units.count - 1 {
+            value /= 1000
+            unit += 1
+        }
+        return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") + " " + units[unit]
+    }
+
+    /// The home folder as `~`, with control characters made visible.
+    public static func path(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        return printable(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
+    }
+
+    /// File names may hold newlines or escape sequences: never show them raw.
+    public static func printable(_ text: String) -> String {
+        var result = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            result.append(scalar.properties.generalCategory == .control ? "?" : scalar)
+        }
+        return String(result)
+    }
+
+    public static func day(_ date: Date) -> String {
+        format(date, "dd/MM/yyyy")
+    }
+
+    public static func dateTime(_ date: Date) -> String {
+        format(date, "dd/MM/yyyy HH:mm")
+    }
+
+    private static func format(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}

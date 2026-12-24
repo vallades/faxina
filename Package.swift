@@ -23,6 +23,8 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
+        .target(name: "FaxinaUI", dependencies: ["FaxinaCore"]),
         .testTarget(name: "FaxinaCoreTests", dependencies: ["FaxinaCore"]),
+        .testTarget(name: "FaxinaUITests", dependencies: ["FaxinaUI", "FaxinaCore"]),
     ]
 )
