@@ -183,19 +183,6 @@ enum Report {
         candidates.reduce(0) { $0 + $1.apparentSize }
     }
 
-    /// Decimal units, as in Finder, with a decimal comma.
-    private static func size(_ bytes: Int64) -> String {
-        guard bytes >= 1000 else { return "\(bytes) B" }
-        var value = Double(bytes)
-        var unit = 0
-        let units = ["B", "kB", "MB", "GB", "TB"]
-        while value >= 999.95 && unit < units.count - 1 {
-            value /= 1000
-            unit += 1
-        }
-        return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") + " " + units[unit]
-    }
-
     private static func name(of action: ActionKind) -> String {
         switch action {
         case .delete: "apagar"
@@ -212,26 +199,10 @@ enum Report {
         }
     }
 
-    private static func path(_ path: String) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if path == home { return "~" }
-        return printable(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
-    }
-
-    private static func day(_ date: Date) -> String {
-        format(date, "dd/MM/yyyy")
-    }
-
-    private static func dateTime(_ date: Date) -> String {
-        format(date, "dd/MM/yyyy HH:mm")
-    }
-
-    private static func format(_ date: Date, _ pattern: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
-    }
+    private static func size(_ bytes: Int64) -> String { DisplayText.size(bytes) }
+    private static func path(_ path: String) -> String { DisplayText.path(path) }
+    private static func day(_ date: Date) -> String { DisplayText.day(date) }
+    private static func dateTime(_ date: Date) -> String { DisplayText.dateTime(date) }
 
     private static func days(from start: Date, to end: Date) -> String {
         let count = max(Int(end.timeIntervalSince(start) / 86_400), 0)

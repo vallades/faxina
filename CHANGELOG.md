@@ -7,6 +7,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ### Adicionado
 - `faxina apply <plano>`: remove as pastas de um plano depois de conferir tudo de novo e pedir confirmação. `--dry-run` só mostra o que seria feito. Apaga de vez apenas o que dá para recriar; o resto vai para a Lixeira.
 - `faxina log`: histórico do que foi removido.
+- O `faxina apply` não altera nada se a configuração mudar entre a lista e a confirmação.
 - Recusa de pastas em uso por um processo aberto.
 - `faxina scan`: acha `node_modules`, `.next`, `.turbo`, `target`, `venv` e `.gradle` de projetos parados e salva um plano, sem alterar nada.
 - `faxina show` e `faxina config`.
