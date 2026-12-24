@@ -9,12 +9,14 @@ flags=(-c release --arch arm64 --arch x86_64)
 swift build "${flags[@]}" --product FaxinaApp
 products="$(swift build "${flags[@]}" --show-bin-path)"
 
-# Files are written over, never removed first.
+# Files are replaced, never removed first.
 app=dist/Faxina.app
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" .build/icon
 
-cp -f "$products/FaxinaApp" "$contents/MacOS/Faxina"
+# A rename: writing over the file could kill an app that is running from it.
+cp -f "$products/FaxinaApp" .build/Faxina.new
+mv -f .build/Faxina.new "$contents/MacOS/Faxina"
 cp -f scripts/Info.plist "$contents/Info.plist"
 for bundle in Faxina_FaxinaCore.bundle Faxina_FaxinaUI.bundle; do
     mkdir -p "$contents/Resources/$bundle"

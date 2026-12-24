@@ -5,12 +5,15 @@ import SwiftUI
 /// What really happened to each folder.
 struct CleanupDoneView: View {
     let state: AppState
+    let review: Review
     let results: [ApplyResult]
     /// The engine stopped with an error, so `results` does not cover every folder.
     let stoppedEarly: Bool
 
+    private var kept: [(path: String, reason: String)] { CleanupModel.kept(review, results) }
+
     private var succeeded: Bool {
-        !stoppedEarly && !results.isEmpty
+        !stoppedEarly && kept.isEmpty && !results.isEmpty
             && results.allSatisfy { CleanupOutcome($0.outcome).succeeded }
     }
 
@@ -37,6 +40,7 @@ struct CleanupDoneView: View {
         VStack(spacing: 14) {
             header
             totals
+            partialNote
             list
             if !trashed.isEmpty { trashNote }
             buttons
@@ -71,11 +75,27 @@ struct CleanupDoneView: View {
         .card(padding: 14)
     }
 
+    @ViewBuilder private var partialNote: some View {
+        let count = results.count { if case .partial = $0.outcome { true } else { false } }
+        if count > 0 {
+            Label(
+                "Removidas só em parte, fora dos totais: \(CleanupText.folders(count)). Confira na lista.",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.amber)
+        }
+    }
+
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(results, id: \.item.candidate.path) { result in
                     CleanupResultRow(result: result)
+                    Divider().overlay(Theme.cardStroke)
+                }
+                ForEach(kept, id: \.path) { folder in
+                    CleanupKeptRow(path: folder.path, reason: folder.reason)
                     Divider().overlay(Theme.cardStroke)
                 }
             }
@@ -171,6 +191,29 @@ private struct CleanupResultRow: View {
                     .font(.system(size: 12))
                     .fixedSize()
             }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// A chosen folder that was left as it was.
+private struct CleanupKeptRow: View {
+    let path: String
+    let reason: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "minus.circle.fill").foregroundStyle(Theme.amber)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(DisplayText.path(path))
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                Text("Mantida").font(.system(size: 12, weight: .semibold))
+                Text(DisplayText.printable(reason))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 8)
     }

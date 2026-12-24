@@ -140,7 +140,7 @@ private struct Sandbox: Sendable {
 
         await model.confirm()
 
-        guard case .done(_, let results, false) = model.phase else { Issue.record("finishes"); return }
+        guard case .done(_, _, let results, false) = model.phase else { Issue.record("finishes"); return }
         #expect(results.count == 2)
         #expect(!box.exists("work/app/node_modules"))
         #expect(!box.exists("work/loose/node_modules"))
@@ -150,6 +150,26 @@ private struct Sandbox: Sendable {
         let history = HistoryModel(environment: box.environment)
         history.load()
         #expect(history.entries.map(\.outcome).count == 2)
+    }
+
+    @Test func chosenFoldersWithoutAResultAreListedAsKept() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.project("app")
+        try box.project("changed")
+        let model = CleanupModel(environment: box.environment)
+        await model.scan()
+        try box.file("work/changed/node_modules/dependency/new.js")
+        await model.review()
+        await model.confirm()
+
+        guard case .done(_, let review, let results, false) = model.phase else {
+            Issue.record("finishes")
+            return
+        }
+        #expect(CleanupModel.kept(review, results).map(\.path) == [box.url("work/changed/node_modules").path])
+        #expect(CleanupModel.kept(review, []).count == 2, "stopped before the first one")
+        #expect(box.exists("work/changed/node_modules"))
     }
 
     @Test func aFolderProtectedWhileTheQuestionIsOpenIsKept() async throws {

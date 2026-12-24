@@ -35,8 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
+    /// Closing the window during a cleaning leaves the app running; the Dock
+    /// and the Window menu bring the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        !state.cleanup.isCleaning
     }
 
     /// Quitting during a removal would leave a folder half removed.

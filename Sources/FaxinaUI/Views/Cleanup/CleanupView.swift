@@ -36,8 +36,8 @@ struct CleanupView: View {
             CleanupResultsView(model: model, plan: plan)
         case .cleaning:
             CleanupProgressView(title: "Limpando…", progress: model.progress, cancel: nil)
-        case .done(_, let results, let stoppedEarly):
-            CleanupDoneView(state: state, results: results, stoppedEarly: stoppedEarly)
+        case .done(_, let review, let results, let stoppedEarly):
+            CleanupDoneView(state: state, review: review, results: results, stoppedEarly: stoppedEarly)
         }
     }
 
