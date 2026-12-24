@@ -29,6 +29,25 @@ import Testing
         }
     }
 
+    @Test func pathsKeepTheSpellingTheyHad() throws {
+        try withTemporaryDirectory { directory in
+            let file = directory.appendingPathComponent("config.json")
+            try write(document.replacingOccurrences(of: #""/keep""#, with: #""relative/keep""#), to: file)
+            var before = try ConfigStore.userSettings(at: file)
+            var after = before
+            after.idleDays = 1
+            try ConfigStore.saveUserSettings(after, replacing: before, at: file)
+
+            before = after
+            after.protectedPaths.append("/added")
+            try ConfigStore.saveUserSettings(after, replacing: before, at: file)
+
+            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            #expect(saved?["protectedPaths"] as? [String] == ["relative/keep", "~/also", "/added"])
+            #expect(saved?["roots"] as? [String] == ["/work"])
+        }
+    }
+
     @Test func firstSaveCreatesTheFileFromTheDefaults() throws {
         try withTemporaryDirectory { directory in
             let file = directory.appendingPathComponent("new/config.json")
@@ -128,5 +147,7 @@ import Testing
         #expect(DisplayText.size(3_145_728) == "3,1 MB")
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         #expect(DisplayText.path(home + "/a\nb") == "~/a?b")
+        #expect(DisplayText.printable("a\u{202E}b\u{2066}c\u{2028}d") == "a?b?c?d")
+        #expect(DisplayText.printable("pasta 👩‍💻") == "pasta 👩‍💻")
     }
 }

@@ -67,9 +67,25 @@ extension ConfigStore {
             guard var document = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
                 throw refuse("o conteúdo não é uma configuração válida")
             }
-            document["roots"] = settings.roots
-            document["protectedPaths"] = settings.protectedPaths
-            document["idleDays"] = settings.idleDays
+            // Only what changed is rewritten, and surviving paths keep the spelling
+            // they have: `~/x` still means something in a copy on another Mac.
+            let base = source.absoluteURL.deletingLastPathComponent()
+            func respelled(_ paths: [String], key: String) throws -> [String] {
+                var written: [String: String] = [:]
+                for original in document[key] as? [String] ?? [] {
+                    written[try absolutePath(original, relativeTo: base)] = original
+                }
+                return paths.map { written[$0] ?? $0 }
+            }
+            if settings.roots != previous.roots {
+                document["roots"] = try respelled(settings.roots, key: "roots")
+            }
+            if settings.protectedPaths != previous.protectedPaths {
+                document["protectedPaths"] = try respelled(settings.protectedPaths, key: "protectedPaths")
+            }
+            if settings.idleDays != previous.idleDays {
+                document["idleDays"] = settings.idleDays
+            }
             let updated = try JSONSerialization.data(
                 withJSONObject: document, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
 

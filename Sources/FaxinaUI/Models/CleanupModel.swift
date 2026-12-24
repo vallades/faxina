@@ -16,7 +16,8 @@ public final class CleanupModel {
         case checking(Plan)
         case confirming(Plan, Review)
         case cleaning(Plan, Review)
-        case done(Plan, [ApplyResult])
+        /// `stoppedEarly`: the engine gave up, so some confirmed folders have no result.
+        case done(Plan, [ApplyResult], stoppedEarly: Bool)
     }
 
     public private(set) var phase: Phase = .idle
@@ -43,7 +44,7 @@ public final class CleanupModel {
     public var plan: Plan? {
         switch phase {
         case .idle, .scanning: nil
-        case .results(let plan), .checking(let plan), .confirming(let plan, _), .cleaning(let plan, _), .done(let plan, _):
+        case .results(let plan), .checking(let plan), .confirming(let plan, _), .cleaning(let plan, _), .done(let plan, _, _):
             plan
         }
     }
@@ -127,14 +128,27 @@ public final class CleanupModel {
     /// The only path to `Applier.apply`: from the confirmation on screen.
     public func confirm() async {
         guard case .confirming(let plan, let review) = phase, !review.items.isEmpty, let applier else { return }
+        // The question may have been on screen for a long time, and a folder
+        // protected meanwhile must count: ask again if anything changed.
+        do {
+            guard try environment.applyConfig() == applier.config else {
+                cancel()
+                errorMessage = "A configuração mudou desde a conferência. Nada foi removido: confira de novo."
+                return
+            }
+        } catch {
+            cancel()
+            errorMessage = message(for: error)
+            return
+        }
         let run = start(.cleaning(plan, review))
         self.applier = nil
         do {
             let results = try await applier.apply(review, progress: reporter(run))
-            phase = .done(plan, results)
+            phase = .done(plan, results, stoppedEarly: false)
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
-            phase = .done(plan, done)
+            phase = .done(plan, done, stoppedEarly: true)
         } catch {
             errorMessage = message(for: error)
             phase = .results(plan)

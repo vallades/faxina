@@ -22,11 +22,16 @@ public enum DisplayText {
         return printable(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
     }
 
-    /// File names may hold newlines or escape sequences: never show them raw.
+    /// File names may hold newlines, escape sequences or marks that reorder the
+    /// text around them: never show them raw.
     public static func printable(_ text: String) -> String {
         var result = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
-            result.append(scalar.properties.generalCategory == .control ? "?" : scalar)
+            let properties = scalar.properties
+            let hidden =
+                properties.isBidiControl
+                || [.control, .lineSeparator, .paragraphSeparator].contains(properties.generalCategory)
+            result.append(hidden ? "?" : scalar)
         }
         return String(result)
     }

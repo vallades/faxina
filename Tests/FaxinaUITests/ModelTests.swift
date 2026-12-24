@@ -8,6 +8,11 @@ import Testing
 /// tests never touch the real one, nor the user's configuration and history.
 private struct Sandbox: Sendable {
     let root: URL
+    /// What the configuration protects, changeable while a test runs.
+    final class Protected: @unchecked Sendable {
+        var paths: [String] = []
+    }
+    let protected = Protected()
 
     init() throws {
         let base = ProcessInfo.processInfo.environment["FAXINA_TEST_DIR"].flatMap { $0.isEmpty ? nil : $0 }
@@ -66,7 +71,11 @@ private struct Sandbox: Sendable {
         let trash = url("trash")
         return AppEnvironment(
             scanConfig: { config },
-            applyConfig: { config },
+            applyConfig: { [protected] in
+                var current = config
+                current.protectedPaths = protected.paths
+                return current
+            },
             plans: PlanStore(directory: url("plans")),
             history: HistoryStore(fileURL: url("history.jsonl")),
             remover: Remover(trash: { item in
@@ -126,7 +135,7 @@ private struct Sandbox: Sendable {
 
         await model.confirm()
 
-        guard case .done(_, let results) = model.phase else { Issue.record("finishes"); return }
+        guard case .done(_, let results, false) = model.phase else { Issue.record("finishes"); return }
         #expect(results.count == 2)
         #expect(!box.exists("work/app/node_modules"))
         #expect(!box.exists("work/loose/node_modules"))
@@ -136,6 +145,22 @@ private struct Sandbox: Sendable {
         let history = HistoryModel(environment: box.environment)
         history.load()
         #expect(history.entries.map(\.outcome).count == 2)
+    }
+
+    @Test func aFolderProtectedWhileTheQuestionIsOpenIsKept() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.project("app")
+        let model = CleanupModel(environment: box.environment)
+        await model.scan()
+        await model.review()
+
+        box.protected.paths = [box.url("work/app").path]
+        await model.confirm()
+
+        #expect(box.exists("work/app/node_modules"))
+        #expect(model.errorMessage != nil)
+        guard case .results = model.phase else { Issue.record("asks again"); return }
     }
 
     @Test func cancellingTheQuestionKeepsEverything() async throws {
@@ -183,6 +208,17 @@ private struct Sandbox: Sendable {
 
         #expect(store.current == UserSettings(roots: ["/work", "/more"], protectedPaths: ["/keep"], idleDays: 5))
         #expect(changes == 2)
+    }
+
+    @Test func nothingChangesWhileCleaning() {
+        let store = Store()
+        let model = model(store)
+        model.isLocked = { true }
+
+        model.addProtected([URL(fileURLWithPath: "/later")])
+
+        #expect(store.current.protectedPaths == ["/keep"])
+        #expect(model.errorMessage != nil)
     }
 
     @Test func aRefusedChangeShowsWhatIsSaved() {

@@ -11,6 +11,9 @@ public final class SettingsModel {
     private let environment: AppEnvironment
     /// Called after a change reaches the disk.
     public var onChange: (() -> Void)?
+    /// True while a cleaning runs: it holds the configuration it started with,
+    /// so a protection added now would not reach it.
+    public var isLocked: () -> Bool = { false }
 
     public init(environment: AppEnvironment = .live) {
         self.environment = environment
@@ -65,6 +68,10 @@ public final class SettingsModel {
         var next = previous
         edit(&next)
         guard next != previous else { return }
+        guard !isLocked() else {
+            errorMessage = "Espere a limpeza terminar para mudar os ajustes."
+            return
+        }
         do {
             try environment.saveSettings(next, previous)
             load()

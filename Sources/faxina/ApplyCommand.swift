@@ -31,9 +31,7 @@ struct ApplyCommand: AsyncParsableCommand {
             throw ValidationError("O apply pede confirmação: rode num terminal, ou use --dry-run.")
         }
 
-        var effective = try ConfigStore.loadForApply(from: configURL(config))
-        if !root.isEmpty { effective.roots = try root.map { try ConfigStore.absolutePath($0) } }
-        try ConfigStore.validate(effective)
+        let effective = try effectiveConfig()
         let saved = try PlanStore().load(plan)
 
         let applier = Applier(config: effective)
@@ -61,6 +59,13 @@ struct ApplyCommand: AsyncParsableCommand {
             throw ExitCode.failure
         }
 
+        // The prompt may have waited a long time, and a folder protected meanwhile
+        // must count.
+        guard try effectiveConfig() == effective else {
+            print("A configuração mudou desde a conferência. Nada foi alterado: rode o apply de novo.")
+            throw ExitCode.failure
+        }
+
         let results: [ApplyResult]
         do {
             results = try await applier.apply(review, progress: { progress.show($0) })
@@ -78,5 +83,12 @@ struct ApplyCommand: AsyncParsableCommand {
             }
         }
         if incomplete { throw ExitCode.failure }
+    }
+
+    private func effectiveConfig() throws -> Config {
+        var effective = try ConfigStore.loadForApply(from: configURL(config))
+        if !root.isEmpty { effective.roots = try root.map { try ConfigStore.absolutePath($0) } }
+        try ConfigStore.validate(effective)
+        return effective
     }
 }

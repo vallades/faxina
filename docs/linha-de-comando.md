@@ -36,7 +36,7 @@ faxina apply <plano> [--dry-run] [--root <pasta>]... [--config <arquivo>]
 - `--dry-run`: simulação. Mostra o que seria apagado, o que iria para a Lixeira e o que ficaria, sem mexer em nada.
 - `--root` e `--config`: como no `scan`. As raízes gravadas no plano são ignoradas; se o plano foi feito com `--root`, repita a opção.
 
-Antes de agir, o `apply` faz um scan novo. Só entra o que o plano lista e o scan novo também propõe, sem mudanças desde o plano. Depois mostra a lista e pede para digitar `apagar`; sem terminal interativo, ele recusa. Depois da confirmação, ele confere tudo mais uma vez, por mais que você tenha demorado a responder, e cada pasta é conferida de novo logo antes de ser removida. O que mudou nesse meio tempo fica.
+Antes de agir, o `apply` faz um scan novo. Só entra o que o plano lista e o scan novo também propõe, sem mudanças desde o plano. Depois mostra a lista e pede para digitar `apagar`; sem terminal interativo, ele recusa. Depois da confirmação, ele confere tudo mais uma vez, por mais que você tenha demorado a responder, e cada pasta é conferida de novo logo antes de ser removida. O que mudou nesse meio tempo fica. Se a configuração mudar entre a lista e a confirmação, ele não altera nada e pede para rodar de novo.
 
 **Apagar de vez** só acontece com o que dá para recriar com segurança (risco baixo). Todo o resto vai para a **Lixeira**, que só libera espaço quando esvaziada. Se a Lixeira falhar, a pasta fica.
 
