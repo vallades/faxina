@@ -14,6 +14,8 @@ struct EntryAttributes {
     var cloneID: UInt64 = 0
     var extendedFlags: UInt64 = 0
     var error: UInt32 = 0
+    /// Another volume is, or would be, mounted on this folder.
+    var isMountPoint = false
 
     var isDirectory: Bool { type == VDIR.rawValue }
 }
@@ -31,7 +33,7 @@ enum AttributeReader {
             | attrgroup_t(ATTR_CMN_ERROR) | attrgroup_t(ATTR_CMN_NAME)
             | attrgroup_t(ATTR_CMN_DEVID) | attrgroup_t(ATTR_CMN_OBJTYPE)
             | attrgroup_t(ATTR_CMN_FILEID)
-        list.dirattr = attrgroup_t(ATTR_DIR_ALLOCSIZE)
+        list.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS) | attrgroup_t(ATTR_DIR_ALLOCSIZE)
         list.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT) | attrgroup_t(ATTR_FILE_ALLOCSIZE)
         // With FSOPT_ATTR_CMN_EXTENDED, `forkattr` selects the ATTR_CMNEXT_* group.
         list.forkattr =
@@ -61,6 +63,7 @@ enum AttributeReader {
         if returned.commonattr & attrgroup_t(ATTR_CMN_DEVID) != 0 { entry.device = take(Int32.self) }
         if returned.commonattr & attrgroup_t(ATTR_CMN_OBJTYPE) != 0 { entry.type = take(UInt32.self) }
         if returned.commonattr & attrgroup_t(ATTR_CMN_FILEID) != 0 { entry.fileID = take(UInt64.self) }
+        if returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS) != 0 { entry.isMountPoint = take(UInt32.self) != 0 }
         if returned.dirattr & attrgroup_t(ATTR_DIR_ALLOCSIZE) != 0 { entry.allocated = take(Int64.self) }
         if returned.fileattr & attrgroup_t(ATTR_FILE_LINKCOUNT) != 0 { entry.linkCount = take(UInt32.self) }
         if returned.fileattr & attrgroup_t(ATTR_FILE_ALLOCSIZE) != 0 { entry.allocated = take(Int64.self) }

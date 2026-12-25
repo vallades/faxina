@@ -29,6 +29,7 @@ public final class CleanupModel {
 
     /// Something else is being removed: only one screen acts at a time.
     var isBlocked: () -> Bool = { false }
+    var onCleaned: () -> Void = {}
 
     private let environment: AppEnvironment
     private var applier: Applier?
@@ -158,9 +159,11 @@ public final class CleanupModel {
         do {
             let results = try await applier.apply(review, progress: reporter(run))
             phase = .done(plan, review, results, stoppedEarly: false)
+            onCleaned()
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
             phase = .done(plan, review, done, stoppedEarly: true)
+            onCleaned()
         } catch {
             errorMessage = message(for: error)
             phase = .results(plan)

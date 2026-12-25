@@ -77,13 +77,9 @@ public struct TrashScanner: Sendable {
         func summary(_ content: TrashSummary.Content) -> TrashSummary {
             TrashSummary(path: path, volume: volume, content: content)
         }
-        // Also when what is protected is a folder above it.
-        for count in 0...components.count {
-            let folder = Array(components.prefix(count))
-            let id = try? SafetyFS.lstat(SafetyFS.join(folder)).get().id
-            if exclusions.isProtected(folder, id: id) { return summary(.protected) }
+        if exclusions.isProtected(downTo: components) || exclusions.hasProtected(inside: components) {
+            return summary(.protected)
         }
-        if exclusions.hasProtected(inside: components) { return summary(.protected) }
         let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard descriptor >= 0 else {
             switch errno {

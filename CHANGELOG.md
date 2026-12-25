@@ -5,6 +5,8 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Início**: espaço livre, o que ocupa o disco por categoria e atalhos para cada busca. O app passa a abrir nela.
+- Tela **Mapa do disco**: blocos proporcionais ao tamanho das pastas da sua pasta pessoal e dos Aplicativos. Só mede; pastas protegidas aparecem como não lidas.
 - Tela **Downloads**: lista os arquivos de mais de 1 MB da pasta Downloads, com filtros, e move para a Lixeira só o que você marcar e confirmar.
 - Tela **Lixeiras**: mostra quanto ocupam a sua Lixeira e as dos discos externos, e abre o Finder. A Faxina não esvazia nenhuma.
 - Tela **Duplicados**: encontra arquivos com o mesmo conteúdo, ou as cópias de um arquivo que você escolher. Você diz qual fica em cada grupo; clones que não liberam espaço ficam onde estão. Uma cópia só vai para a Lixeira depois de comparada, byte a byte, com a que fica.

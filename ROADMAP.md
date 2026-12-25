@@ -61,7 +61,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 - [x] Arquivos grandes, com filtros por tipo, tamanho e tempo sem abrir
 - [x] Duplicados e "verificar um arquivo", marcando clones que não liberam espaço
 - [x] Downloads e Lixeiras
-- [ ] Uso do disco por categoria e mapa do disco
+- [x] Uso do disco por categoria e mapa do disco
 
 **Telas:** início, arquivos grandes, duplicados, Downloads, Lixeiras, mapa do disco.
 

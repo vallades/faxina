@@ -9,6 +9,7 @@ public final class AppState {
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
     public let trash: TrashModel
+    public let disk: DiskModel
     public let settings: SettingsModel
     public let history: HistoryModel
     /// Something is being removed: not the time to quit or to change protections.
@@ -16,7 +17,7 @@ public final class AppState {
     public var isMovingFiles: Bool { movers.contains(where: \.isMoving) }
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
-    var section: Screen = .projects
+    var section: Screen = .home
     /// The first run screen, also reachable from the settings.
     var showingOnboarding = false
 
@@ -26,6 +27,7 @@ public final class AppState {
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
         trash = TrashModel(environment: environment)
+        disk = DiskModel(environment: environment)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -34,16 +36,19 @@ public final class AppState {
             cleanup.reset()
             movers.forEach { $0.reset() }
             trash.reset()
+            disk.reset()
         }
         settings.isLocked = { [weak self] in self?.isActing == true }
         // Only one screen removes at a time. None is acting when it asks.
         cleanup.isBlocked = { [weak self] in self?.isActing == true }
+        cleanup.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         let known = KnownCopies()
         for mover in movers {
             mover.isBlocked = { [weak self] in self?.isActing == true }
             mover.known = known
             mover.onMoved = { [weak self, weak mover] gone in
                 guard let self else { return }
+                disk.noteRemoval()
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }
@@ -54,5 +59,5 @@ public final class AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case projects, trash, downloads, largeFiles, duplicates, history, settings
+    case home, projects, trash, downloads, largeFiles, duplicates, diskMap, history, settings
 }

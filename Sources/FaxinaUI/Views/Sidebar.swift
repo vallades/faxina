@@ -1,3 +1,4 @@
+import FaxinaCore
 import SwiftUI
 
 /// The whole menu of the prototype. What has no screen yet is disabled.
@@ -12,7 +13,7 @@ struct Sidebar: View {
     }
 
     private static let groups: [(title: String?, entries: [Entry])] = [
-        (nil, [Entry(title: "Início", icon: "house")]),
+        (nil, [Entry(title: "Início", icon: "house", section: .home)]),
         (
             "Desenvolvimento",
             [Entry(title: "Projetos parados", icon: "hammer", section: .projects)]
@@ -30,7 +31,7 @@ struct Sidebar: View {
             [
                 Entry(title: "Arquivos grandes", icon: "doc.on.doc", section: .largeFiles),
                 Entry(title: "Duplicados", icon: "square.on.square", section: .duplicates),
-                Entry(title: "Mapa do disco", icon: "rectangle.3.group"),
+                Entry(title: "Mapa do disco", icon: "rectangle.3.group", section: .diskMap),
                 Entry(title: "Vídeos entregues", icon: "film"),
             ]
         ),
@@ -90,7 +91,7 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            FreeSpace().padding(16)
+            FreeSpace(model: state.disk).padding(16)
         }
         .frame(width: 240)
         .background(Color.black.opacity(0.16))
@@ -125,26 +126,15 @@ struct Sidebar: View {
 
 /// Free space on the startup volume, as the Finder counts it.
 private struct FreeSpace: View {
-    @State private var free: Int64?
-    @State private var used = 0.0
+    let model: DiskModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let free {
-                Text("\(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) livres")
-                    .font(.system(size: 12, weight: .semibold))
-                ProgressView(value: used).tint(Theme.lavender)
+            if let space = model.space {
+                Text("\(DisplayText.size(space.free)) livres").font(.system(size: 12, weight: .semibold))
+                ProgressView(value: Double(space.used), total: Double(space.total)).tint(Theme.lavender)
             }
         }
-        .task {
-            let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
-            let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: keys)
-            if let available = values?.volumeAvailableCapacityForImportantUsage,
-                let total = values?.volumeTotalCapacity, total > 0
-            {
-                free = available
-                used = min(max(1 - Double(available) / Double(total), 0), 1)
-            }
-        }
+        .task { await model.readSpace() }
     }
 }

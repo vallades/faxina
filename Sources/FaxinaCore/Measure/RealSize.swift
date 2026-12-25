@@ -155,7 +155,7 @@ public final class RealSizeMeter: @unchecked Sendable {
     }
 
     /// The bytes of a non-directory that no earlier entry accounted for, now marked as counted.
-    private func claim(_ entry: EntryAttributes, in directory: Int32, name: String) -> Int64 {
+    func claim(_ entry: EntryAttributes, in directory: Int32, name: String) -> Int64 {
         let mayShare = entry.extendedFlags & UInt64(EF_MAY_SHARE_BLOCKS) != 0
         if entry.linkCount > 1,
             !withCounted(entry.device, { $0.hardLinks.insert(entry.fileID).inserted })
@@ -194,7 +194,7 @@ public final class RealSizeMeter: @unchecked Sendable {
     }
 
     /// Opens `relative` below `root` without following any symlink on the way.
-    private static func openDirectory(_ relative: String, under root: Int32) -> Int32 {
+    static func openDirectory(_ relative: String, under root: Int32) -> Int32 {
         let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC
         let descriptor = openat(root, relative, flags | O_NOFOLLOW_ANY)
         guard descriptor < 0, errno == ENAMETOOLONG else { return descriptor }

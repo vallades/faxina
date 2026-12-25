@@ -64,7 +64,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.secondaryText)
             RoundButton(title: "Começar") {
                 state.showingOnboarding = false
-                state.section = .projects
+                state.section = .home
             }
             .disabled(state.settings.settings?.roots.isEmpty ?? true)
         }
@@ -76,21 +76,27 @@ struct FullDiskAccessNote: View {
     var text = "Opcional: o Acesso Total ao Disco deixa a Faxina ler mais pastas. "
         + "Sem ele o app funciona, e o que ela não consegue ler fica como está."
 
-    private static let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Abrir os Ajustes do Sistema") {
-                if let url = URL(string: Self.pane) {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            .buttonStyle(CapsuleButtonStyle())
+            FullDiskAccessButton()
         }
         .padding(.top, 4)
+    }
+}
+
+struct FullDiskAccessButton: View {
+    private static let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+    var body: some View {
+        Button("Abrir os Ajustes do Sistema") {
+            if let url = URL(string: Self.pane) {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        .buttonStyle(CapsuleButtonStyle())
     }
 }

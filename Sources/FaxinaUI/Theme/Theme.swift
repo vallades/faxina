@@ -43,12 +43,23 @@ struct Tone {
         sheet: Color(red: 0.24, green: 0.08, blue: 0.22))
 }
 
+extension Tone {
+    static let blue = Tone(
+        gradient: [
+            Color(red: 0.14, green: 0.18, blue: 0.48), Color(red: 0.10, green: 0.09, blue: 0.30),
+            Color(red: 0.06, green: 0.05, blue: 0.18),
+        ],
+        glows: [Color(red: 0.16, green: 0.36, blue: 0.72), Color(red: 0.03, green: 0.42, blue: 0.40)],
+        sheet: Color(red: 0.11, green: 0.13, blue: 0.32))
+}
+
 extension Screen {
     var tone: Tone {
         switch self {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
-        case .projects, .trash, .history, .settings: .purple
+        case .diskMap: .blue
+        case .home, .projects, .trash, .history, .settings: .purple
         }
     }
 }

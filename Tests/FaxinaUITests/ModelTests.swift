@@ -4,8 +4,6 @@ import Testing
 
 @testable import FaxinaUI
 
-/// Fake projects in a throwaway folder. The "Trash" is a folder inside it:
-/// tests never touch the real one, nor the user's configuration and history.
 /// Waits for `condition`, and fails instead of waiting forever.
 @MainActor func eventually(_ condition: () -> Bool) async throws {
     let limit = ContinuousClock.now + .seconds(20)
@@ -15,6 +13,8 @@ import Testing
     }
 }
 
+/// Fake projects in a throwaway folder. The "Trash" is a folder inside it:
+/// tests never touch the real one, nor the user's configuration and history.
 struct Sandbox: Sendable {
     let root: URL
     /// What the configuration protects, changeable while a test runs.
@@ -98,6 +98,7 @@ struct Sandbox: Sendable {
                 try FileManager.default.moveItem(at: item, to: destination)
                 return destination
             }, home: url("home"), volumes: { [] },
+            applications: url("Applications"), space: { DiskSpace(total: 100_000_000, free: 40_000_000) },
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }
