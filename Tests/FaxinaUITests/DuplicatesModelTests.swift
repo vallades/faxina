@@ -251,7 +251,7 @@ import Testing
         let gone = box.url("home/Docs/a.mov").path
 
         let search = Task { await model.scan() }
-        while model.phase != .scanning { await Task.yield() }
+        while model.phase == .idle { await Task.yield() }
         model.note(gone: [gone], left: [])
         await search.value
 
