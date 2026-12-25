@@ -34,6 +34,9 @@ final class ProgressReporter: @unchecked Sendable {
     private let lock = NSLock()
     private let callback: (@Sendable (String) -> Void)?
     private var counter = 0
+    /// Apart from `lock`, held while a message is delivered: cancelling never waits for that.
+    private let cancelLock = NSLock()
+    private var cancelled = false
 
     init(_ callback: (@Sendable (String) -> Void)?) {
         self.callback = callback
@@ -50,6 +53,11 @@ final class ProgressReporter: @unchecked Sendable {
             callback?(message(counter, total))
         }
     }
+
+    /// Who asked no longer wants the answer.
+    var isCancelled: Bool { cancelLock.withLock { cancelled } }
+
+    func cancel() { cancelLock.withLock { cancelled = true } }
 
     func resetSteps() {
         lock.withLock { counter = 0 }

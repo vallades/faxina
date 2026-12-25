@@ -18,17 +18,25 @@ public struct DependencyScanner: Sendable {
     }
 
     /// Read only. Never modifies anything on disk.
+    /// Throws `CancellationError` when the task is cancelled, never part of a plan.
     public func scan(
         now: Date = Date(),
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> Plan {
         let reporter = ProgressReporter(progress)
         // The work blocks on the file system and on git: keep it off the cooperative pool.
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: run(now: now, progress: reporter))
+        let plan = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: run(now: now, progress: reporter))
+                }
             }
+        } onCancel: {
+            reporter.cancel()
         }
+        // What was cut short has unread folders in it.
+        if reporter.isCancelled { throw CancellationError() }
+        return plan
     }
 }
 
@@ -112,6 +120,7 @@ extension DependencyScanner {
         progress.resetSteps()
         let total = idle.count
         let verdicts = parallelMap(idle) { item, project, newest in
+            if progress.isCancelled { return Verdict.skipped(Skipped(path: item.match.path, reason: "")) }
             let verdict = verify(item, activity: project, lastActivity: newest, pathGuard: pathGuard)
             progress.step(total: total) { "Verificando \($0)/\($1): \(item.match.path)" }
             return verdict
@@ -209,7 +218,7 @@ extension DependencyScanner {
         let folders = Set(checkouts.flatMap(\.folders)).sorted()
         progress.resetSteps()
         let measured = parallelMap(folders) { folder in
-            let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff)
+            let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff, isCancelled: { progress.isCancelled })
             progress.step(total: folders.count) { "Atividade \($0)/\($1): \(folder)" }
             return activity
         }
@@ -327,7 +336,7 @@ extension DependencyScanner {
         let ordered = approved.sorted { $0.located.match.path < $1.located.match.path }
         progress.resetSteps()
         let sizes = parallelMap(ordered) { item in
-            let size = try? meter.measure(url(item.located.match.path))
+            let size = try? meter.measure(url(item.located.match.path)) { progress.isCancelled }
             progress.step(total: ordered.count) { "Medindo \($0)/\($1): \(item.located.match.path)" }
             return size
         }

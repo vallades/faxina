@@ -140,6 +140,16 @@ A Faxina não apaga nada aqui: quem apaga é o comando de cada ferramenta. `Tool
 - **O que a busca muda num repositório:** nenhum arquivo. O Git LFS cria e apaga um arquivo temporário na própria pasta `.git/lfs/tmp`. Se já houver restos ali, ele os apagaria só de simular, então o repositório fica de fora.
 - Cada comando entra no histórico antes de rodar, com o espaço medido antes e depois. O que ele apaga não passa pela Lixeira.
 
+## Verificação inteligente
+
+O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha.
+
+- **Só lê.** Não marca nem remove nada. "Limpar" abre a confirmação de Lixo e caches, que confere tudo de novo.
+- **O total soma projetos parados e lixo e caches.** Um instalador dentro de uma pasta já contada não entra duas vezes. Arquivos grandes, duplicados e Lixeiras ficam fora da soma.
+- **O que não foi lido é dito.** Uma busca que falha não para as outras, e só aparece "Nada" quando tudo foi lido.
+- **Uma pergunta aberta em outra tela fica como está:** aquela busca não é refeita.
+- **Cancelar** interrompe a busca em andamento. A de projetos lança erro em vez de devolver um plano pela metade. O que as buscas anteriores acharam continua nas telas delas.
+
 ## O que o macOS permite (sem administrador)
 
 | Dado | Como | Observação |

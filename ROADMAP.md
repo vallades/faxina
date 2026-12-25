@@ -73,7 +73,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 - [x] Logs e instaladores antigos
 - [x] Avisar quando o app precisa ser fechado
 - [x] Caches de ferramentas e `git lfs prune` pelos comandos de cada uma
-- [ ] Verificação inteligente: roda os scans e resume num só resultado
+- [x] Verificação inteligente: roda os scans e resume num só resultado
 
 **Telas:** lixo e caches, caches e Git LFS, varrendo, resultado.
 

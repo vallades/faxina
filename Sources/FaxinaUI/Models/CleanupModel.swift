@@ -33,6 +33,7 @@ public final class CleanupModel {
 
     private let environment: AppEnvironment
     private var applier: Applier?
+    private var stopScan: (() -> Void)?
     /// Changes whenever what is running stops mattering.
     private var generation = 0
 
@@ -57,11 +58,15 @@ public final class CleanupModel {
 
     public func scan() async {
         guard !isCleaning else { return }
+        stopScan?()
         let run = start(.scanning)
         do {
             let config = try environment.scanConfig()
             try ConfigStore.validate(config)
-            let plan = try await DependencyScanner(config: config).scan(progress: reporter(run))
+            let report = reporter(run)
+            let task = Task.detached { try await DependencyScanner(config: config).scan(progress: report) }
+            stopScan = { task.cancel() }
+            let plan = try await task.value
             guard run == generation else { return }
             selection = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
             phase = .results(plan)
@@ -183,6 +188,7 @@ public final class CleanupModel {
     public func cancel() {
         switch phase {
         case .scanning:
+            stopScan?()
             _ = start(.idle)
         case .checking(let plan), .confirming(let plan, _):
             _ = start(.results(plan))
@@ -195,6 +201,7 @@ public final class CleanupModel {
     /// Forgets the results, after the configuration changed.
     public func reset() {
         guard !isCleaning else { return }
+        stopScan?()
         _ = start(.idle)
         applier = nil
         selection = []

@@ -68,7 +68,7 @@ extension Screen {
         case .duplicates: .pink
         case .diskMap: .blue
         case .junk: .green
-        case .home, .projects, .tools, .trash, .history, .settings: .purple
+        case .home, .smartScan, .projects, .tools, .trash, .history, .settings: .purple
         }
     }
 }

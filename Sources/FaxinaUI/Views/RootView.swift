@@ -29,6 +29,7 @@ public struct RootView: View {
     @ViewBuilder private var content: some View {
         switch state.section {
         case .home: HomeView(state: state)
+        case .smartScan: SmartScanView(state: state)
         case .projects: CleanupView(state: state)
         case .tools: ToolsView(state: state)
         case .junk: JunkView(state: state)

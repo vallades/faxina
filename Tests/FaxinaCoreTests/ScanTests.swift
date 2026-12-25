@@ -113,6 +113,31 @@ struct ScanSandbox {
 }
 
 @Suite struct ScanTests {
+    @Test func aCancelledScanNeverReturnsPartOfAPlan() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        for index in 0..<5 { try box.npmProject("app\(index)") }
+        let config = Config(roots: [box.root.path], protectedPaths: [], idleDays: 0, rules: ScanSandbox.rules)
+
+        // At each message, so that every stage is cut short once.
+        for stop in 1...12 {
+            let (signals, signal) = AsyncStream<Void>.makeStream()
+            let gate = DispatchSemaphore(value: 0)
+            let count = Counter()
+            let scan = Task {
+                try await DependencyScanner(config: config).scan(progress: { _ in
+                    guard count.next() == stop else { return }
+                    signal.yield()
+                    gate.wait()
+                })
+            }
+            for await _ in signals { break }
+            scan.cancel()
+            gate.signal()
+            await #expect(throws: CancellationError.self) { try await scan.value }
+        }
+    }
+
     @Test func findsAnIdleProjectWithLockfile() async throws {
         let box = try ScanSandbox()
         defer { box.remove() }
@@ -413,4 +438,10 @@ struct ScanSandbox {
         // Only the folders' own dates are left: the files here are all newer.
         #expect(try #require(activity.newest) < box.now.addingTimeInterval(-99 * 86_400))
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }

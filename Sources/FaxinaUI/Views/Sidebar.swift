@@ -102,7 +102,8 @@ struct Sidebar: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        let selected = entry.section == state.section
+        // The smart scan belongs to the first screen.
+        let selected = entry.section == (state.section == .smartScan ? .home : state.section)
         return Button {
             if let section = entry.section { state.section = section }
         } label: {

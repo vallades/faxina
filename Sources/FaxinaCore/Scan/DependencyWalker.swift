@@ -102,8 +102,8 @@ struct DependencyWalker: Sendable {
         var visited = 0
 
         // Level by level, each level listed in parallel.
-        while !frontier.isEmpty {
-            let visits = parallelMap(frontier) { visit($0, index: index) }
+        while !frontier.isEmpty, !progress.isCancelled {
+            let visits = parallelMap(frontier) { progress.isCancelled ? Visit() : visit($0, index: index) }
             visited += frontier.count
             frontier = []
             for visit in visits {
