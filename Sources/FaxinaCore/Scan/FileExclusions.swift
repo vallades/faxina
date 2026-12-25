@@ -72,6 +72,9 @@ struct FileExclusions: Sendable {
 
     /// `reason(folder:)` for every folder from the home folder (or the volume) down
     /// to `components`.
+    ///
+    /// Network volumes are left out: the same file may show up twice there, under two
+    /// names that look unrelated, and the Trash may not exist.
     func reason(downTo components: [String]) -> String? {
         // Also above the home folder, whatever the spelling the protected path uses.
         for count in 0...components.count {
@@ -81,6 +84,7 @@ struct FileExclusions: Sendable {
             }
             if isProtected(folder, id: info.id) { return "pasta protegida" }
         }
+        guard Self.isLocal(SafetyFS.join(components)) else { return "disco de rede" }
         let base: Int
         if SafetyFS.folded(components).starts(with: SafetyFS.folded(home)) {
             base = home.count
@@ -93,6 +97,11 @@ struct FileExclusions: Sendable {
             if let reason = reason(folder: Array(components.prefix(count))) { return reason }
         }
         return nil
+    }
+
+    static func isLocal(_ path: String) -> Bool {
+        var info = statfs()
+        return statfs(path, &info) == 0 && info.f_flags & UInt32(MNT_LOCAL) != 0
     }
 
     /// The folder is itself the repository, with no `.git` inside.

@@ -82,20 +82,9 @@ struct FileResultsView: View {
 
     @ViewBuilder private var notes: some View {
         if let result = model.result {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Arquivos lidos: \(result.filesRead).")
-                ForEach(result.refusedRoots, id: \.path) { root in
-                    Text("Não verificada: \(DisplayText.path(root.path)) (\(DisplayText.printable(root.reason))).")
-                        .foregroundStyle(Theme.amber)
-                }
-                if !result.unreadable.isEmpty {
-                    Text("Pastas que o macOS não deixou ler: \(result.unreadable.count).")
-                        .foregroundStyle(Theme.amber)
-                        .help(result.unreadable.prefix(20).map(DisplayText.path).joined(separator: "\n"))
-                }
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.secondaryText)
+            ScanNotes(
+                summary: "Arquivos lidos: \(result.filesRead).", refusedRoots: result.refusedRoots,
+                unreadable: result.unreadable)
         }
     }
 
@@ -158,11 +147,7 @@ private struct FileRow: View {
             )
             .toggleStyle(.checkbox)
             .labelsHidden()
-            Image(systemName: file.kind.icon)
-                .foregroundStyle(Theme.ink)
-                .frame(width: 30, height: 30)
-                .background(file.kind.tint, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
+            KindIcon(kind: file.kind)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.system(size: 13, weight: .semibold))
                 Text("\(file.kind.title), \(folder)")
@@ -184,21 +169,12 @@ private struct FileRow: View {
                 .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
                 .frame(width: 100, alignment: .trailing)
-            icon("eye", "Ver \(name)", look)
-            icon("folder", "Mostrar \(name) no Finder") {
+            RowButton(symbol: "eye", label: "Ver \(name)", action: look)
+            RowButton(symbol: "folder", label: "Mostrar \(name) no Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)])
             }
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 4)
-    }
-
-    private func icon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).frame(width: 22, height: 22).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
     }
 }

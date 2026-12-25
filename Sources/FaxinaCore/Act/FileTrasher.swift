@@ -4,6 +4,9 @@ import Foundation
 public struct FileReview: Sendable, Equatable {
     public var items: [FoundFile]
     public var refused: [Refusal]
+    /// For duplicates, by the path of each item: the copy that stays. The item only
+    /// moves while that copy is there with the same content.
+    public var keepers: [String: FoundFile] = [:]
 }
 
 public struct FileResult: Sendable, Equatable {
@@ -33,7 +36,9 @@ public struct FileTrasher: Sendable {
     private let trash: Remover.Trash
     private let inUse: InUseGuard
     private let home: URL
-    /// Test hook: called after the history entry, right before the last check.
+    /// Test hooks: called after comparing two copies, and after the history entry,
+    /// right before the last check.
+    private let didCompare: @Sendable () -> Void
     private let willMove: @Sendable () -> Void
 
     /// `config.fileRoots` and `config.protectedPaths` must be absolute.
@@ -46,23 +51,40 @@ public struct FileTrasher: Sendable {
 
     init(
         config: Config, history: HistoryStore, trash: @escaping Remover.Trash, inUse: InUseGuard, home: URL,
-        willMove: @escaping @Sendable () -> Void
+        didCompare: @escaping @Sendable () -> Void = {}, willMove: @escaping @Sendable () -> Void
     ) {
         self.config = config
         self.history = history
         self.trash = trash
         self.inUse = inUse
         self.home = home
+        self.didCompare = didCompare
         self.willMove = willMove
     }
 
     /// Read only. Says what `apply` would do.
     public func review(_ files: [FoundFile]) throws -> FileReview {
+        try review(files, keepers: [:])
+    }
+
+    /// The same for copies. The contents are only compared by `apply`.
+    public func review(_ choices: [DuplicateChoice]) throws -> FileReview {
+        var keepers: [String: FoundFile] = [:]
+        for choice in choices {
+            for file in choice.remove { keepers[file.path] = choice.keep }
+        }
+        return try review(choices.flatMap(\.remove), keepers: keepers)
+    }
+
+    private func review(_ files: [FoundFile], keepers: [String: FoundFile]) throws -> FileReview {
         let processes = try inUse.snapshot()
-        var review = FileReview(items: [], refused: [])
+        let leaving = Set(files.map(\.identity))
+        var review = FileReview(items: [], refused: [], keepers: keepers)
         var seen = Set<String>()
         for file in files where seen.insert(file.path).inserted {
-            if let reason = refusal(file, processes: processes) {
+            if let reason = refusal(file, processes: processes)
+                ?? keepers[file.path].flatMap({ refusal(keeper: $0, leaving: leaving) })
+            {
                 review.refused.append(Refusal(path: file.path, reason: reason))
             } else {
                 review.items.append(file)
@@ -78,11 +100,14 @@ public struct FileTrasher: Sendable {
         _ confirmed: FileReview, progress: (@Sendable (String) -> Void)? = nil
     ) throws -> [FileResult] {
         var results: [FileResult] = []
+        let leaving = Set(confirmed.items.map(\.identity))
         for (index, file) in confirmed.items.enumerated() {
             if Task.isCancelled { break }
             progress?("Movendo \(index + 1)/\(confirmed.items.count): \(file.path)")
             do {
-                results.append(FileResult(file: file, outcome: try move(file)))
+                results.append(FileResult(file: file, outcome: try move(file, keeper: confirmed.keepers[file.path], leaving: leaving)))
+            } catch is CancellationError {
+                break
             } catch let failure as HistoryFailure {
                 if let outcome = failure.outcome { results.append(FileResult(file: file, outcome: outcome)) }
                 throw Failure.historyUnavailable(failure.detail, done: results)
@@ -91,22 +116,47 @@ public struct FileTrasher: Sendable {
         return results
     }
 
-    private func move(_ file: FoundFile) throws -> ApplyResult.Outcome {
+    /// Throws `CancellationError` only before anything is written or moved.
+    private func move(
+        _ file: FoundFile, keeper: FoundFile?, leaving: Set<SafetyFS.ID>
+    ) throws -> ApplyResult.Outcome {
+        var compared: [timespec?] = []
         do {
-            if let reason = refusal(file, processes: try inUse.snapshot()) { return .refused(reason) }
+            if let keeper {
+                // Reading may take minutes, so what does not need it is asked before,
+                // and everything is asked again after.
+                if let reason = refusal(file, processes: nil) ?? refusal(keeper: keeper, leaving: leaving) {
+                    return .refused(reason)
+                }
+                compared = [Self.changeTime(file), Self.changeTime(keeper)]
+                guard try Remover.withoutDownloads({ try FileContent.isEqual(file, keeper) }) else {
+                    return .refused("O conteúdo não é mais igual ao da cópia que fica.")
+                }
+                didCompare()
+            }
+            if let reason = refusal(file, processes: try inUse.snapshot())
+                ?? keeper.flatMap({ refusal(keeper: $0, leaving: leaving) })
+            {
+                return .refused(reason)
+            }
+        } catch let error as CancellationError {
+            throw error
         } catch {
             return .refused(Self.describe(error))
         }
 
         var entry = HistoryEntry(
-            date: Date(), operationID: UUID().uuidString, planID: "arquivos", ruleID: "arquivo",
+            date: Date(), operationID: UUID().uuidString, planID: "arquivos", ruleID: keeper == nil ? "arquivo" : "duplicado",
             path: file.path, action: .trash, size: file.size, outcome: .started)
         try record(entry, after: nil)
 
         // Writing the history takes time, enough for a program to save over the file.
         willMove()
-        guard Self.isStill(file) else {
-            let reason = "Mudou logo antes de ser movido. Nada foi tocado."
+        guard Self.isStill(file), keeper.map(Self.isStill) ?? true,
+            // Also what a program changed while putting the old date back.
+            keeper == nil || zip(compared, [file, keeper].map { $0.flatMap(Self.changeTime) }).allSatisfy(Self.isEqual)
+        else {
+            let reason = "Mudou logo antes de ser movido, ou a cópia que fica mudou. Nada foi tocado."
             entry.date = Date()
             entry.outcome = .failed
             entry.detail = reason
@@ -120,14 +170,21 @@ public struct FileTrasher: Sendable {
             var arrived = stat()
             // A file swapped in at the last instant would show here. The Trash may
             // not be readable, and then there is nothing to compare.
-            if let destination, lstat(destination.path, &arrived) == 0, !Self.isSame(arrived, file) {
+            if let destination, lstat(destination.path, &arrived) == 0, !file.isSame(arrived) {
                 let message = "o que chegou à Lixeira não é o arquivo conferido, confira lá"
                 entry.outcome = .partial
                 entry.detail = message
                 entry.trashPath = destination.path
                 outcome = .partial(message)
+            } else if let keeper, !Self.isStill(keeper) {
+                let message = "a cópia que ficaria mudou nesse instante, esta está na Lixeira"
+                entry.outcome = .partial
+                entry.detail = message
+                entry.trashPath = destination?.path
+                outcome = .partial(message)
             } else {
                 entry.outcome = .trashed
+                entry.detail = keeper.map { "ficou a cópia \($0.path)" }
                 entry.trashPath = destination?.path
                 outcome = .trashed(destination?.path)
             }
@@ -142,13 +199,15 @@ public struct FileTrasher: Sendable {
         return outcome
     }
 
-    private static func isSame(_ info: stat, _ file: FoundFile) -> Bool {
-        UInt64(truncatingIfNeeded: info.st_dev) == file.device && UInt64(info.st_ino) == file.inode
+    /// Unlike the modification date, no program can choose it.
+    private static func changeTime(_ file: FoundFile) -> timespec? {
+        var info = stat()
+        return lstat(file.path, &info) == 0 ? info.st_ctimespec : nil
     }
 
-    private static func isUnchanged(_ info: stat, _ file: FoundFile) -> Bool {
-        info.st_mode & S_IFMT == S_IFREG && isSame(info, file) && info.st_size == file.length
-            && FileScanner.date(info.st_mtimespec) == file.modified
+    private static func isEqual(_ one: timespec?, _ other: timespec?) -> Bool {
+        guard let one, let other else { return false }
+        return one.tv_sec == other.tv_sec && one.tv_nsec == other.tv_nsec
     }
 
     /// The path leads, through no link, to the very file that was checked.
@@ -160,14 +219,15 @@ public struct FileTrasher: Sendable {
         guard parent >= 0 else { return false }
         defer { close(parent) }
         var info = stat()
-        return fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && isUnchanged(info, file)
+        return fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && file.matches(info)
     }
 
     /// Flags that stop a move: locked in Finder, or append only.
     private static let lockedFlags = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
 
     /// Why `file` may not be moved now, or `nil`. Never makes iCloud download anything.
-    private func refusal(_ file: FoundFile, processes: InUseSnapshot) -> String? {
+    /// Without `processes`, does not say whether it is in use.
+    private func refusal(_ file: FoundFile, processes: InUseSnapshot?) -> String? {
         do {
             return try Remover.withoutDownloads { check(file, processes: processes) }
         } catch {
@@ -175,7 +235,20 @@ public struct FileTrasher: Sendable {
         }
     }
 
-    private func check(_ file: FoundFile, processes: InUseSnapshot) -> String? {
+    /// Why the copy that stays does not vouch for the ones that go, or `nil`.
+    private func refusal(keeper: FoundFile, leaving: Set<SafetyFS.ID>) -> String? {
+        guard !leaving.contains(keeper.identity) else { return "Nenhuma cópia ficaria." }
+        guard Self.isStill(keeper) else { return "A cópia que fica mudou ou não está mais lá." }
+        var info = stat()
+        guard lstat(keeper.path, &info) == 0, info.st_flags & UInt32(UF_HIDDEN | SF_DATALESS) == 0 else {
+            return "A cópia que fica ficou oculta ou só está no iCloud."
+        }
+        let folder = Array(SafetyFS.split(keeper.path).dropLast())
+        return FileExclusions(protectedPaths: config.protectedPaths, home: home).reason(downTo: folder)
+            .map { "A cópia que fica está num lugar que não conta: \($0)." }
+    }
+
+    private func check(_ file: FoundFile, processes: InUseSnapshot?) -> String? {
         let url = URL(fileURLWithPath: file.path, isDirectory: false)
         do {
             try PathGuard(
@@ -192,7 +265,7 @@ public struct FileTrasher: Sendable {
         guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             return "Não é mais um arquivo comum."
         }
-        guard Self.isUnchanged(info, file) else { return "Mudou desde a varredura." }
+        guard file.matches(info) else { return "Mudou desde a varredura." }
         guard info.st_flags & Self.lockedFlags == 0 else { return "Está bloqueado no Finder." }
         guard info.st_flags & UInt32(UF_HIDDEN | SF_DATALESS) == 0,
             !url.lastPathComponent.hasPrefix(".")
@@ -204,7 +277,7 @@ public struct FileTrasher: Sendable {
             return "A pasta não pode ser mexida: \(reason)."
         }
         // A working directory cannot be a file, so only open files count.
-        if let process = processes.users(of: file.path, project: file.path).first {
+        if let process = processes?.users(of: file.path, project: file.path).first {
             return process.refusal
         }
         return nil
