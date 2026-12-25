@@ -46,9 +46,9 @@ struct Tone {
 extension Screen {
     var tone: Tone {
         switch self {
-        case .largeFiles: .amber
+        case .largeFiles, .downloads: .amber
         case .duplicates: .pink
-        case .projects, .history, .settings: .purple
+        case .projects, .trash, .history, .settings: .purple
         }
     }
 }

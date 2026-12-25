@@ -5,6 +5,8 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Downloads**: lista os arquivos de mais de 1 MB da pasta Downloads, com filtros, e move para a Lixeira só o que você marcar e confirmar.
+- Tela **Lixeiras**: mostra quanto ocupam a sua Lixeira e as dos discos externos, e abre o Finder. A Faxina não esvazia nenhuma.
 - Tela **Duplicados**: encontra arquivos com o mesmo conteúdo, ou as cópias de um arquivo que você escolher. Você diz qual fica em cada grupo; clones que não liberam espaço ficam onde estão. Uma cópia só vai para a Lixeira depois de comparada, byte a byte, com a que fica.
 - Tela **Arquivos grandes**: procura nas pastas que você escolher, filtra por tipo, tamanho e data, e move para a Lixeira só o que você marcar e confirmar. Nada vem marcado e nada é apagado de vez.
 - App para macOS com o fluxo de limpeza: primeira execução, revisão por tipo, ignorados, confirmação, resultado, histórico e ajustes. Monta com `scripts/build-app.sh` (Apple Silicon e Intel).

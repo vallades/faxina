@@ -37,6 +37,7 @@ public final class DuplicatesModel: FileMoveModel {
             try await DuplicateFinder(config: config, minimumSize: minimum, home: home).scan(progress: report)
         } store: {
             result = $0
+            known.found($0.groups)
         }
     }
 
@@ -46,6 +47,7 @@ public final class DuplicatesModel: FileMoveModel {
             try await DuplicateFinder(config: config, home: home).copies(of: file, progress: report)
         } store: {
             result = $0
+            known.found($0.groups)
             checkedFile = file.path
         }
     }
@@ -65,12 +67,6 @@ public final class DuplicatesModel: FileMoveModel {
     }
 
     override func clearChoice() { selection = [] }
-
-    override func copies(leftAfter gone: Set<String>) -> [Set<String>] {
-        (result?.groups ?? []).map { Set($0.files.map(\.path)) }
-            .filter { !$0.isDisjoint(with: gone) }
-            .map { $0.subtracting(gone) }
-    }
 
     /// A group with a single file left is no longer a duplicate.
     override func remove(_ gone: Set<String>) {

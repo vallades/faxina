@@ -54,6 +54,17 @@ public struct FoundFile: Sendable, Equatable, Identifiable {
         device == other.device && (inode == other.inode || (cloneID != 0 && cloneID == other.cloneID))
     }
 
+    /// The same file with the same content, even if it was opened or cloned meanwhile.
+    public func isUnchanged(from other: FoundFile) -> Bool {
+        identity == other.identity && length == other.length && modified == other.modified
+    }
+
+    /// The path still leads to it, with the same content.
+    public var isStillThere: Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && matches(info)
+    }
+
     /// Still the very file the scan saw, with nothing written to it since.
     func matches(_ info: stat) -> Bool {
         info.st_mode & S_IFMT == S_IFREG && isSame(info) && info.st_size == length
@@ -88,6 +99,22 @@ public struct FileScanResult: Sendable, Equatable {
     public var unreadable: [String]
     /// Chosen folders that were left out entirely, and why.
     public var refusedRoots: [Refusal]
+}
+
+extension Config {
+    /// The same configuration, with personal files looked for only in `folder`.
+    /// Throws when it is a link to the whole home folder or to the system.
+    public func lookingForFiles(in folder: URL, home: URL) throws -> Config {
+        var config = self
+        // The physical path: a link in it would be refused at the moment of moving.
+        let physical = SafetyFS.canonical(SafetyFS.split(folder.path))
+        let root = SafetyFS.join(physical)
+        guard SafetyFS.folded(physical) != SafetyFS.folded(SafetyFS.canonical(SafetyFS.split(home.path))),
+            (try? ConfigStore.validateFileRoots([root], home: home)) != nil
+        else { throw ConfigError.misleadingFolder(folder.path) }
+        config.fileRoots = [root]
+        return config
+    }
 }
 
 /// Looks for large files. Read only: this type cannot remove anything.

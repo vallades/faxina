@@ -84,7 +84,11 @@ struct FileExclusions: Sendable {
             }
             if isProtected(folder, id: info.id) { return "pasta protegida" }
         }
-        guard Self.isLocal(SafetyFS.join(components)) else { return "disco de rede" }
+        switch Self.isLocal(SafetyFS.join(components)) {
+        case true?: break
+        case false?: return "disco de rede"
+        case nil: return "não foi possível ler a pasta"
+        }
         let base: Int
         if SafetyFS.folded(components).starts(with: SafetyFS.folded(home)) {
             base = home.count
@@ -99,9 +103,16 @@ struct FileExclusions: Sendable {
         return nil
     }
 
-    static func isLocal(_ path: String) -> Bool {
+    /// `nil` when the system does not say.
+    static func isLocal(_ path: String) -> Bool? {
         var info = statfs()
-        return statfs(path, &info) == 0 && info.f_flags & UInt32(MNT_LOCAL) != 0
+        return statfs(path, &info) == 0 ? info.f_flags & UInt32(MNT_LOCAL) != 0 : nil
+    }
+
+    /// Something inside `components` is protected.
+    func hasProtected(inside components: [String]) -> Bool {
+        let folded = SafetyFS.folded(components)
+        return protectedForms.contains { $0.starts(with: folded) }
     }
 
     /// The folder is itself the repository, with no `.git` inside.

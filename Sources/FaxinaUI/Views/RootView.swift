@@ -29,6 +29,8 @@ public struct RootView: View {
     @ViewBuilder private var content: some View {
         switch state.section {
         case .projects: CleanupView(state: state)
+        case .trash: TrashView(state: state)
+        case .downloads: DownloadsView(state: state)
         case .largeFiles: LargeFilesView(state: state)
         case .duplicates: DuplicatesView(state: state)
         case .history: HistoryView(model: state.history)

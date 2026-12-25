@@ -11,6 +11,8 @@ public struct AppEnvironment: Sendable {
     /// Every removal that is not permanent goes through here.
     public var trash: Remover.Trash
     public var home: URL
+    /// The external disks.
+    public var volumes: @Sendable () -> [URL]
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -21,6 +23,7 @@ public struct AppEnvironment: Sendable {
         history: HistoryStore,
         trash: @escaping Remover.Trash,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        volumes: @escaping @Sendable () -> [URL] = { TrashScanner.mountedVolumes() },
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -30,6 +33,7 @@ public struct AppEnvironment: Sendable {
         self.history = history
         self.trash = trash
         self.home = home
+        self.volumes = volumes
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }

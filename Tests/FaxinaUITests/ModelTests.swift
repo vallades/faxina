@@ -6,6 +6,15 @@ import Testing
 
 /// Fake projects in a throwaway folder. The "Trash" is a folder inside it:
 /// tests never touch the real one, nor the user's configuration and history.
+/// Waits for `condition`, and fails instead of waiting forever.
+@MainActor func eventually(_ condition: () -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(20)
+    while !condition() {
+        try #require(ContinuousClock.now < limit, "waited too long")
+        await Task.yield()
+    }
+}
+
 struct Sandbox: Sendable {
     let root: URL
     /// What the configuration protects, changeable while a test runs.
@@ -88,7 +97,7 @@ struct Sandbox: Sendable {
                 let destination = trash.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.moveItem(at: item, to: destination)
                 return destination
-            }, home: url("home"),
+            }, home: url("home"), volumes: { [] },
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }

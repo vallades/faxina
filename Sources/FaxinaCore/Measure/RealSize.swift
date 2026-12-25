@@ -59,8 +59,9 @@ public final class RealSizeMeter: @unchecked Sendable {
 
     public init() {}
 
-    /// Read only. Throws only if `directory` itself cannot be inspected.
-    public func measure(_ directory: URL) throws -> SizeMeasurement {
+    /// Read only. Throws only if `directory` itself cannot be inspected. Once
+    /// `isCancelled` says so, it stops with what it has counted: not to be shown.
+    public func measure(_ directory: URL, isCancelled: () -> Bool = { false }) throws -> SizeMeasurement {
         // Listing an iCloud "dataless" folder would download it; fail with an error instead.
         let policy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
         setiopolicy_np(
@@ -102,17 +103,19 @@ public final class RealSizeMeter: @unchecked Sendable {
             total.errors = 1
             return total
         }
-        walk(rootDescriptor, device: opened.st_dev, into: &total)
+        walk(rootDescriptor, device: opened.st_dev, into: &total, isCancelled: isCancelled)
         return total
     }
 
     /// Depth first, keeping only the root and the directory being listed open.
-    private func walk(_ root: Int32, device: Int32, into total: inout SizeMeasurement) {
+    private func walk(
+        _ root: Int32, device: Int32, into total: inout SizeMeasurement, isCancelled: () -> Bool
+    ) {
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 128 * 1024, alignment: 8)
         defer { buffer.deallocate() }
 
         var pending = [""]
-        while let relative = pending.popLast() {
+        while !isCancelled(), let relative = pending.popLast() {
             let descriptor = relative.isEmpty ? root : Self.openDirectory(relative, under: root)
             guard descriptor >= 0 else {
                 total.errors += 1

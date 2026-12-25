@@ -2,16 +2,21 @@ import FaxinaCore
 import Foundation
 import Observation
 
-/// Large personal files.
+/// Personal files in a list with filters: the large ones in the chosen folders, or
+/// the ones in Downloads.
 @MainActor @Observable
 public final class LargeFilesModel: FileMoveModel {
+    enum Place {
+        case chosenFolders, downloads
+    }
+
     enum MinimumSize: Int64, CaseIterable {
+        case one = 1_000_000
+        case ten = 10_000_000
         case fifty = 50_000_000
         case hundred = 100_000_000
         case fiveHundred = 500_000_000
         case thousand = 1_000_000_000
-
-        static let scanned = MinimumSize.fifty
     }
 
     enum Age: Int, CaseIterable {
@@ -27,13 +32,25 @@ public final class LargeFilesModel: FileMoveModel {
 
     /// `nil` shows every kind.
     var kind: FileKind?
-    var minimumSize = MinimumSize.hundred
+    var minimumSize: MinimumSize
     var age = Age.any
 
+    let place: Place
+    /// Smallest first. Nothing below the first is looked for.
+    let sizes: [MinimumSize]
     private let scannedSize: Int64
 
-    init(environment: AppEnvironment, scannedSize: Int64 = MinimumSize.scanned.rawValue) {
-        self.scannedSize = scannedSize
+    init(environment: AppEnvironment, place: Place = .chosenFolders, scannedSize: Int64? = nil) {
+        self.place = place
+        switch place {
+        case .chosenFolders:
+            sizes = [.fifty, .hundred, .fiveHundred, .thousand]
+            minimumSize = .hundred
+        case .downloads:
+            sizes = [.one, .ten, .hundred, .thousand]
+            minimumSize = .one
+        }
+        self.scannedSize = scannedSize ?? sizes[0].rawValue
         super.init(in: environment)
     }
 
@@ -51,6 +68,19 @@ public final class LargeFilesModel: FileMoveModel {
         guard !files.isEmpty else { return }
         await check { try $0.review(files) }
     }
+
+    /// Downloads is looked at only from its own screen, when asked.
+    override func scope(_ config: Config) throws -> Config {
+        switch place {
+        case .chosenFolders: config
+        case .downloads: try config.lookingForFiles(in: downloads, home: environment.home)
+        }
+    }
+
+    private var downloads: URL { environment.home.appendingPathComponent("Downloads") }
+
+    /// Where Downloads really is, when it is a link.
+    var downloadsPath: String { downloads.resolvingSymlinksInPath().path }
 
     override var hasResults: Bool { result != nil }
 

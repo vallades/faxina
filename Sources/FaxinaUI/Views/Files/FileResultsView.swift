@@ -12,16 +12,13 @@ struct FileResultsView: View {
         let files = model.visibleFiles()
         VStack(alignment: .leading, spacing: 12) {
             ScreenHeader(
-                title: "Arquivos grandes",
+                title: model.place == .downloads ? "Downloads" : "Arquivos grandes",
                 subtitle: "\(FileText.files(files.count)), \(FileText.total(files)). São seus, então nada vem marcado.")
             kinds
             filters
             notes
             if files.isEmpty {
-                EmptyState(
-                    art: .nothing, title: "Nada com estes filtros",
-                    detail: "Mude os filtros ou escolha outras pastas nos Ajustes."
-                ) {}
+                EmptyState(art: .nothing, title: empty.title, detail: empty.detail) {}
             } else {
                 list(files)
             }
@@ -29,6 +26,17 @@ struct FileResultsView: View {
         }
         .padding(24)
         .quickLookPreview($preview)
+    }
+
+    private var empty: (title: String, detail: String) {
+        let other = model.place == .downloads ? "" : " Dá para escolher outras pastas nos Ajustes."
+        guard let result = model.result, result.files.isEmpty else {
+            return ("Nada com estes filtros", "Mude os filtros para ver outros arquivos." + other)
+        }
+        if !result.refusedRoots.isEmpty || !result.unreadable.isEmpty {
+            return ("Nada para mostrar", "Uma parte não pôde ser verificada. Veja o motivo acima." + other)
+        }
+        return ("Nada encontrado", "Nenhum arquivo com \(model.sizes[0].title.lowercasedFirst)." + other)
     }
 
     private var kinds: some View {
@@ -59,10 +67,7 @@ struct FileResultsView: View {
     private var filters: some View {
         HStack(spacing: 10) {
             Picker("Tamanho", selection: $model.minimumSize) {
-                Text("Mais de 50 MB").tag(LargeFilesModel.MinimumSize.fifty)
-                Text("Mais de 100 MB").tag(LargeFilesModel.MinimumSize.hundred)
-                Text("Mais de 500 MB").tag(LargeFilesModel.MinimumSize.fiveHundred)
-                Text("Mais de 1 GB").tag(LargeFilesModel.MinimumSize.thousand)
+                ForEach(model.sizes, id: \.self) { Text($0.title).tag($0) }
             }
             Picker("Data", selection: $model.age) {
                 Text("Qualquer data").tag(LargeFilesModel.Age.any)
@@ -128,6 +133,23 @@ struct FileResultsView: View {
             .disabled(chosen.isEmpty)
         }
         .card(padding: 14)
+    }
+}
+
+extension String {
+    fileprivate var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
+}
+
+extension LargeFilesModel.MinimumSize {
+    fileprivate var title: String {
+        switch self {
+        case .one: "Mais de 1 MB"
+        case .ten: "Mais de 10 MB"
+        case .fifty: "Mais de 50 MB"
+        case .hundred: "Mais de 100 MB"
+        case .fiveHundred: "Mais de 500 MB"
+        case .thousand: "Mais de 1 GB"
+        }
     }
 }
 
