@@ -84,6 +84,42 @@ import Testing
         #expect(model.phase == .idle && model.errorMessage?.contains("protegida") == true)
     }
 
+    /// Free space read later must not be mixed with older sizes.
+    @Test func resultsKeepTheSpaceOfWhenTheyWereMeasured() async throws {
+        final class Free: @unchecked Sendable { var bytes: Int64 = 40_000_000 }
+        let free = Free()
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.file("home/Docs/a.mov")
+        var environment = box.environment
+        environment.space = { DiskSpace(total: 100_000_000, free: free.bytes) }
+        let state = AppState(environment: environment)
+        await state.disk.scan()
+        #expect(!state.disk.isOutdated)
+
+        free.bytes = 70_000_000
+        await state.disk.readSpace()
+        state.files.onMoved(["/x"])
+
+        #expect(state.disk.space?.free == 70_000_000 && state.disk.isOutdated)
+        guard case .results(_, let space, let date) = state.disk.phase else {
+            Issue.record("no results")
+            return
+        }
+        #expect(space?.free == 40_000_000)
+        #expect(DiskText.when(date, outdated: true).hasSuffix("antes da última remoção."))
+        await state.disk.scan()
+        #expect(!state.disk.isOutdated)
+    }
+
+    @Test func aCleanupMakesTheMeasureOld() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let state = AppState(environment: box.environment)
+        state.cleanup.onCleaned()
+        #expect(state.disk.isOutdated)
+    }
+
     // MARK: - Blocks
 
     private func usage(_ children: [(String, Int64, DiskUsage.Status)], files: Int64 = 0, smaller: Int64 = 0)

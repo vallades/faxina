@@ -587,6 +587,33 @@ private func hdiutil(_ arguments: String...) throws -> Bool {
         #expect(try fixture.contents("tree/a-file") == "kept")
     }
 
+    /// Not even opened: it could be a server that does not answer.
+    @Test func theDiskMapLeavesOutAVolumeMountedInside() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.folder("home/Docs/mnt")
+        try box.file("home/Docs/x.bin", kilobytes: 100)
+        let mountPoint = box.path("home/Docs/mnt")
+        guard try attachImage(box.path("volume.dmg"), at: mountPoint) else { return }
+        defer { _ = try? hdiutil("detach", mountPoint, "-force") }
+        try box.file("home/Docs/mnt/inside.bin", kilobytes: 500)
+
+        #expect(AttributeReader.attributes(of: box.path("home/Docs"))?.isMountPoint == false)
+        let docs = open(box.path("home/Docs"), O_RDONLY | O_DIRECTORY)
+        defer { close(docs) }
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
+        defer { buffer.deallocate() }
+        var mounted: [String] = []
+        #expect(AttributeReader.forEachEntry(of: docs, buffer: buffer) { if $0.isMountPoint { mounted.append($0.name) } })
+        #expect(mounted == ["mnt"])
+
+        let usage = try DiskScanner(
+            config: box.config(), home: box.home, applications: URL(fileURLWithPath: box.path("none")), minimumSize: 1
+        ).scan()
+        #expect(usage.measured == 100 * 1024 && usage.unreadable == 0)
+        #expect(!usage.folders.contains { $0.name == "mnt" })
+    }
+
     @Test func refusesAVolumeMountedOnTheFolder() throws {
         let fixture = try Fixture()
         try fixture.box.directory("tree")

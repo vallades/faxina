@@ -8,12 +8,15 @@ public final class DiskModel {
     enum Phase: Equatable {
         case idle
         case scanning
-        case results(DiskUsage, Date)
+        /// With the space at that moment: a newer one would not match the sizes.
+        case results(DiskUsage, DiskSpace?, Date)
     }
 
     private(set) var phase: Phase = .idle
     private(set) var progress = ""
-    /// Known without measuring anything. `nil` when the system does not say.
+    /// Something was removed by Faxina after measuring.
+    private(set) var isOutdated = false
+    /// Now, known without measuring anything. `nil` when the system does not say.
     private(set) var space: DiskSpace?
     public var errorMessage: String?
     /// The folders entered in the map, from the whole disk to the one on screen.
@@ -29,8 +32,10 @@ public final class DiskModel {
     }
 
     var usage: DiskUsage? {
-        if case .results(let usage, _) = phase { usage } else { nil }
+        if case .results(let usage, _, _) = phase { usage } else { nil }
     }
+
+    func noteRemoval() { isOutdated = true }
 
     func readSpace() async {
         let read = environment.space
@@ -46,6 +51,7 @@ public final class DiskModel {
         progress = ""
         errorMessage = nil
         trail = [0]
+        isOutdated = false
         do {
             let config = try environment.scanConfig()
             let environment = environment
@@ -61,10 +67,9 @@ public final class DiskModel {
             }
             stop = { task.cancel() }
             let found = try await task.value
-            // What was in use when it was measured.
             await readSpace()
             guard run == generation else { return }
-            phase = .results(found, Date())
+            phase = .results(found, space, Date())
         } catch {
             guard run == generation else { return }
             phase = .idle

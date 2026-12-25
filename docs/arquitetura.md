@@ -81,9 +81,9 @@ A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso. A 
 
 O `DiskScanner` mede a pasta pessoal e `/Applications`, só quando a pessoa pede. Ele só lê, e nada do que encontra é oferecido para remoção: o mapa não tem esse caminho.
 
-- Lê nomes e tamanhos, não o conteúdo. Não segue links, não entra em outro volume e não baixa o que só está no iCloud.
+- Lê nomes e tamanhos, não o conteúdo. Não segue links, não abre pastas onde há outro volume montado e não baixa o que só está no iCloud.
 - Pasta protegida não é lida e aparece assim no mapa.
-- Sem o Acesso Total ao Disco, nem tenta abrir `~/Library` e as bibliotecas de fotos, música e TV: o macOS faria um pedido para cada tipo de dado. Para saber se tem o acesso, tenta abrir a Lixeira, o que não gera pedido.
+- Sem o Acesso Total ao Disco, nem tenta abrir `~/Library` e as bibliotecas de fotos, música e TV: o macOS faria um pedido para cada tipo de dado. Para saber se tem o acesso, tenta abrir a Lixeira e a pasta de permissões do sistema, o que não gera pedido.
 - Cada espaço dividido entre arquivos conta uma vez, na primeira pasta em que aparece.
 - **macOS e não medido** é o que está em uso no disco menos o que foi medido: sistema, outros usuários, snapshots e o que não deu para ler.
 - Categorias: repositórios Git e as pastas de projetos dos Ajustes são **Projetos**; `~/Library`, pastas ocultas e o que não tem categoria são **Caches e outros**; o resto é decidido pelo tipo do arquivo ou do pacote.

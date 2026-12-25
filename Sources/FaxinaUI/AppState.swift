@@ -41,12 +41,14 @@ public final class AppState {
         settings.isLocked = { [weak self] in self?.isActing == true }
         // Only one screen removes at a time. None is acting when it asks.
         cleanup.isBlocked = { [weak self] in self?.isActing == true }
+        cleanup.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         let known = KnownCopies()
         for mover in movers {
             mover.isBlocked = { [weak self] in self?.isActing == true }
             mover.known = known
             mover.onMoved = { [weak self, weak mover] gone in
                 guard let self else { return }
+                disk.noteRemoval()
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }

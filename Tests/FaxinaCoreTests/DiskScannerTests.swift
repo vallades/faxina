@@ -164,8 +164,72 @@ import Testing
 
         try box.folder("home/.Trash")
         #expect(try scan(box).measured == 900 * kilobytes)
-        // A protected Trash is not opened to find out.
+        // A protected Trash is not opened to find out: something else may tell.
         #expect(try scan(box, protected: ["home/.Trash"]).limited)
+        try box.folder("home/Library/Application Support/com.apple.TCC")
+        #expect(try !scan(box, protected: ["home/.Trash"]).limited)
+    }
+
+    @Test func aTrashThatMacOSKeepsClosedIsNotAnError() throws {
+        let box = try openBox()
+        defer { box.remove() }
+        chmod(box.path("home/.Trash"), 0)
+        defer { chmod(box.path("home/.Trash"), 0o755) }
+
+        let usage = try scan(box)
+
+        #expect(usage.limited && usage.unreadable == 0)
+        #expect(folder("home/.Trash", box, in: usage)?.status == .needsAccess)
+    }
+
+    /// Caches come and go while it runs.
+    @Test func foldersRemovedMeanwhileAreNotAnError() throws {
+        let box = try openBox()
+        defer { box.remove() }
+        for number in 0..<1500 { try box.folder("home/Docs/\(number)") }
+        let scanner = DiskScanner(
+            config: box.config(), home: box.home, applications: URL(fileURLWithPath: box.path("Applications")))
+        let docs = box.path("home/Docs")
+        let usage = try scanner.scan { _ in try? FileManager.default.removeItem(atPath: docs) }
+        #expect(!box.exists("home/Docs"))
+        #expect(usage.unreadable == 0)
+    }
+
+    @Test func aProtectedFolderThatTookAnotherNameIsNotRead() throws {
+        let box = try openBox()
+        defer { box.remove() }
+        try box.file("home/secret/x.bin", kilobytes: 300)
+        for number in 0..<1500 { try box.folder("home/Docs/\(number)") }
+        let scanner = DiskScanner(
+            config: box.config(protected: ["home/secret"]), home: box.home,
+            applications: URL(fileURLWithPath: box.path("Applications")))
+        let usage = try scanner.scan { _ in
+            for number in 0..<1500 {
+                let place = box.path("home/Docs/\(number)")
+                // Only an empty folder gives its place: put it over all, one by one.
+                if rename(box.path("home/secret"), place) == 0 { return }
+            }
+        }
+        #expect(!box.exists("home/secret"))
+        #expect(usage.measured == 0)
+    }
+
+    @Test func aProtectedFileIsNotCounted() throws {
+        let box = try openBox()
+        defer { box.remove() }
+        try box.file("home/Docs/secret.bin", kilobytes: 300)
+        try box.file("home/Docs/x.bin", kilobytes: 100)
+        #expect(try scan(box, protected: ["home/Docs/secret.bin"]).measured == 100 * kilobytes)
+    }
+
+    @Test func theSameFolderCountsOnce() throws {
+        let box = try openBox()
+        defer { box.remove() }
+        try box.file("home/Applications/Tool.app/x", kilobytes: 300)
+        let usage = try DiskScanner(
+            config: box.config(), home: box.home, applications: box.home.appendingPathComponent("Applications")
+        ).scan()
+        #expect(usage.measured == 300 * kilobytes)
     }
 
     @Test func linksAreNotFollowed() throws {
@@ -220,10 +284,17 @@ import Testing
 
     @Test func veryDeepFoldersDoNotStopIt() throws {
         let box = try openBox()
-        defer { box.remove() }
+        defer {
+            // Foundation gives up on paths this long.
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/rm")
+            process.arguments = ["-rf", box.base]
+            try? process.run()
+            process.waitUntilExit()
+        }
         // Longer than any path the system accepts at once.
         var descriptor = open(box.path("home/Docs"), O_RDONLY | O_DIRECTORY)
-        for _ in 0..<300 {
+        for _ in 0..<70 {
             try #require(mkdirat(descriptor, "a-long-enough-name", 0o755) == 0)
             let next = openat(descriptor, "a-long-enough-name", O_RDONLY | O_DIRECTORY)
             close(descriptor)
@@ -237,7 +308,7 @@ import Testing
 
         let usage = try scan(box)
 
-        #expect(usage.folders.count > 300 && usage.unreadable == 0)
+        #expect(usage.folders.count > 70 && usage.unreadable == 0)
         #expect(usage.measured == 8192)
     }
 

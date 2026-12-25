@@ -109,14 +109,17 @@ public struct DiskScanner: Sendable {
         }
     }
 
-    /// macOS shows no question for this folder: it is open to who has Full Disk Access.
+    /// macOS shows no question for these folders: they are open only to who has Full
+    /// Disk Access. Two of them, because one may be missing, a link or protected.
     static func hasFullAccess(home: [String], _ exclusions: FileExclusions) -> Bool {
-        let trash = home + [".Trash"]
-        guard !exclusions.isProtected(downTo: trash) else { return false }
-        let descriptor = open(SafetyFS.join(trash), O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-        guard descriptor >= 0 else { return false }
-        close(descriptor)
-        return true
+        [[".Trash"], ["Library", "Application Support", "com.apple.TCC"]].contains { place in
+            guard !exclusions.isProtected(downTo: home + place) else { return false }
+            let descriptor = open(
+                SafetyFS.join(home + place), O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            guard descriptor >= 0 else { return false }
+            close(descriptor)
+            return true
+        }
     }
 }
 
@@ -164,6 +167,7 @@ private struct Walk {
     /// The folders of projects chosen in the settings.
     let projects: Set<SafetyFS.ID>
     let meter = RealSizeMeter()
+    var visited = Set<SafetyFS.ID>()
 
     /// A folder always comes after the one it is in.
     var nodes: [Node]
@@ -209,16 +213,13 @@ private struct Walk {
 
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 256 * 1024, alignment: 8)
         defer { buffer.deallocate() }
-        var visited = 0
         while let folder = pending.popLast() {
             try Task.checkCancellation()
             let root = folder.base == .home ? homeRoot : applicationsRoot
-            visited += 1
-            if visited.isMultiple(of: 500) { progress?(path(of: folder)) }
-
             let descriptor = folder.relative.isEmpty ? root : RealSizeMeter.openDirectory(folder.relative, under: root)
             guard descriptor >= 0 else {
-                fail(folder)
+                // Removed meanwhile, as caches are all the time.
+                if errno != ENOENT { fail(folder) }
                 continue
             }
             defer { if descriptor != root { close(descriptor) } }
@@ -229,6 +230,10 @@ private struct Walk {
             }
             // Another disk mounted here, or something that is only in iCloud.
             guard info.st_dev == homeInfo.st_dev, info.st_flags & UInt32(SF_DATALESS) == 0 else { continue }
+            let id = SafetyFS.ID(device: UInt64(truncatingIfNeeded: info.st_dev), inode: UInt64(info.st_ino))
+            // A protected folder may have taken this name meanwhile.
+            guard !exclusions.isProtected(id: id), visited.insert(id).inserted else { continue }
+            if visited.count.isMultiple(of: 500) { progress?(path(of: folder)) }
             list(folder, descriptor, device: info.st_dev, buffer: buffer, into: &pending)
         }
     }
@@ -247,8 +252,9 @@ private struct Walk {
             }
             if entry.name == ".git" { isRepository = true }
             if entry.isDirectory {
-                folders.append(entry)
-            } else {
+                // Not even opened: it may be a server that does not answer.
+                if !entry.isMountPoint { folders.append(entry) }
+            } else if !exclusions.isProtected(id: Self.id(entry, device)) {
                 let size = meter.claim(entry, in: descriptor, name: entry.name)
                 if size > 0 { sizes[folder.category ?? kind(of: entry.name), default: 0] += size }
             }
@@ -272,15 +278,16 @@ private struct Walk {
         to pending: inout [Pending]
     ) {
         let relative = folder.relative.isEmpty ? entry.name : folder.relative + "/" + entry.name
-        let id = SafetyFS.ID(device: UInt64(truncatingIfNeeded: device), inode: entry.fileID)
+        let id = Self.id(entry, device)
         let kind = Self.fileExtension(entry.name)
         let isPackage = FileExclusions.packageExtensions.contains(kind)
         let isLibrary = isHome && entry.name.lowercased() == "library"
+        let isTrash = isHome && entry.name == ".Trash"
 
         var status = DiskUsage.Status.read
         if exclusions.isProtected(name: entry.name, id: id, { components(of: folder) + [entry.name] }) {
             status = .protected
-        } else if !fullAccess, isLibrary || mediaLibraries.contains(kind) {
+        } else if !fullAccess, isLibrary || isTrash || mediaLibraries.contains(kind) {
             status = .needsAccess
         }
 
@@ -319,6 +326,10 @@ private struct Walk {
         unreadable += 1
         // Part of a package that was read is still shown with what it has.
         if !nodes[folder.node].isPackage { nodes[folder.node].status = .unreadable }
+    }
+
+    private static func id(_ entry: EntryAttributes, _ device: Int32) -> SafetyFS.ID {
+        SafetyFS.ID(device: UInt64(truncatingIfNeeded: device), inode: entry.fileID)
     }
 
     private func components(of folder: Pending) -> [String] {

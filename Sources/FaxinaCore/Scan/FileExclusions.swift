@@ -49,6 +49,9 @@ struct FileExclusions: Sendable {
         return protectedForms.contains { folded.starts(with: $0) }
     }
 
+    /// The protected item itself, wherever it is now.
+    func isProtected(id: SafetyFS.ID) -> Bool { protectedIDs.contains(id) }
+
     /// The same for a folder whose parent is known not to be protected, without
     /// comparing the whole path of each one.
     func isProtected(name: String, id: SafetyFS.ID, _ components: () -> [String]) -> Bool {

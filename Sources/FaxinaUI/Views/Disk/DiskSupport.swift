@@ -42,6 +42,11 @@ enum DiskText {
         "Lê só nomes e tamanhos, e nada sai do Mac. O macOS pode pedir acesso à Mesa, aos Documentos "
         + "e aos Downloads. As pastas protegidas nos Ajustes não são lidas."
 
+    static func when(_ date: Date, outdated: Bool) -> String {
+        "Medido às \(date.formatted(date: .omitted, time: .shortened))"
+            + (outdated ? ", antes da última remoção." : ".")
+    }
+
     static func reason(_ status: DiskUsage.Status) -> String? {
         switch status {
         case .read: nil
@@ -69,8 +74,8 @@ struct DiskNotes: View {
                 if usage.limited {
                     HStack(spacing: 12) {
                         Text(
-                            "Sem o Acesso Total ao Disco, a Biblioteca, a Lixeira e as bibliotecas de fotos e de "
-                                + "música ficam em “macOS e não medido”."
+                            "Medir a Biblioteca, a Lixeira e as bibliotecas de fotos e de música pede o Acesso "
+                                + "Total ao Disco. Por enquanto, elas ficam em “macOS e não medido”."
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
                         FullDiskAccessButton()

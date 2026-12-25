@@ -71,11 +71,11 @@ struct HomeView: View {
                 Button("Cancelar") { model.reset() }.buttonStyle(CapsuleButtonStyle())
             }
             .card(padding: 18)
-        case .results(let usage, let date):
+        case .results(let usage, let space, let date):
             VStack(alignment: .leading, spacing: 14) {
-                CategoryBar(shares: CategoryShare.all(usage, space: model.space), free: model.space?.free ?? 0)
+                CategoryBar(shares: CategoryShare.all(usage, space: space), free: space?.free ?? 0)
                 HStack(spacing: 12) {
-                    Text("Medido às \(date.formatted(date: .omitted, time: .shortened)).")
+                    Text(DiskText.when(date, outdated: model.isOutdated))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)

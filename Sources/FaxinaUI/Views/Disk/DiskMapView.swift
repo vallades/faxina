@@ -19,7 +19,7 @@ struct DiskMapView: View {
                 case .idle: start
                 case .scanning:
                     CleanupProgressView(title: "Medindo o disco…", progress: model.progress) { model.reset() }
-                case .results(let usage, let date): map(usage, date)
+                case .results(let usage, let space, let date): map(usage, space, date)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,14 +50,14 @@ struct DiskMapView: View {
         .padding(24)
     }
 
-    private func map(_ usage: DiskUsage, _ date: Date) -> some View {
+    private func map(_ usage: DiskUsage, _ space: DiskSpace?, _ date: Date) -> some View {
         let index = model.trail.last ?? 0
-        let blocks = DiskBlock.all(of: index, in: usage, space: model.space)
+        let blocks = DiskBlock.all(of: index, in: usage, space: space)
         return VStack(alignment: .leading, spacing: 12) {
             ScreenHeader(
                 title: "Mapa do disco",
                 subtitle: "Quanto maior o bloco, mais espaço a pasta ocupa. Clique para ver o que há dentro. "
-                    + "Medido às \(date.formatted(date: .omitted, time: .shortened)).")
+                    + DiskText.when(date, outdated: model.isOutdated))
             HStack(spacing: 8) {
                 trail(usage)
                 Spacer(minLength: 0)
@@ -65,8 +65,11 @@ struct DiskMapView: View {
                     Task { await model.scan() }
                 }
                 .buttonStyle(CapsuleButtonStyle())
-                Button("Abrir no Finder") {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: usage.folders[index].path, isDirectory: true))
+                Button("Mostrar no Finder") {
+                    // Opening it could start an app, when the folder is a document of one.
+                    NSWorkspace.shared.activateFileViewerSelecting([
+                        URL(fileURLWithPath: usage.folders[index].path, isDirectory: true)
+                    ])
                 }
                 .buttonStyle(CapsuleButtonStyle())
             }
@@ -135,9 +138,7 @@ struct DiskMapView: View {
     }
 
     private func line(_ block: DiskBlock) -> some View {
-        Button {
-            if case .folder(let index) = block.kind { model.enter(index) }
-        } label: {
+        DiskBlockButton(block: block, enter: model.enter) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(block.status == .read ? DiskPalette.color(block) : Color.white.opacity(0.25))
@@ -163,10 +164,23 @@ struct DiskMapView: View {
             .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .allowsHitTesting(block.canEnter)
         .help(block.title)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A button only when there is something to enter.
+private struct DiskBlockButton<Label: View>: View {
+    let block: DiskBlock
+    let enter: (Int) -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if block.canEnter, case .folder(let index) = block.kind {
+            Button { enter(index) } label: { label }.buttonStyle(.plain)
+        } else {
+            label
+        }
     }
 }
 
@@ -195,9 +209,7 @@ struct DiskMapCanvas: View {
     private func rectangle(_ block: DiskBlock, _ rect: CGRect) -> some View {
         let inner = rect.insetBy(dx: min(3, rect.width / 4), dy: min(3, rect.height / 4))
         let size = DisplayText.size(block.size)
-        return Button {
-            if case .folder(let index) = block.kind { enter(index) }
-        } label: {
+        return DiskBlockButton(block: block, enter: enter) {
             RoundedRectangle(cornerRadius: min(16, min(inner.width, inner.height) / 4))
                 .fill(DiskPalette.color(block))
                 .overlay(alignment: .bottomLeading) {
@@ -215,11 +227,12 @@ struct DiskMapCanvas: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .allowsHitTesting(block.canEnter)
         .frame(width: max(inner.width, 0), height: max(inner.height, 0))
         .offset(x: inner.minX, y: inner.minY)
         .help("\(block.title): \(size)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(block.canEnter ? .isButton : [])
+        .accessibilityAction { if case .folder(let index) = block.kind { enter(index) } }
         .accessibilityLabel("\(block.title), \(size)")
     }
 }
