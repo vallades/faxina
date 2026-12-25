@@ -54,6 +54,11 @@ public struct FoundFile: Sendable, Equatable, Identifiable {
         device == other.device && (inode == other.inode || (cloneID != 0 && cloneID == other.cloneID))
     }
 
+    /// The same file with the same content, even if it was opened or cloned meanwhile.
+    public func isUnchanged(from other: FoundFile) -> Bool {
+        identity == other.identity && length == other.length && modified == other.modified
+    }
+
     /// The path still leads to it, with the same content.
     public var isStillThere: Bool {
         var info = stat()

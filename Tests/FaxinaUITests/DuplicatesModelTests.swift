@@ -152,10 +152,14 @@ import Testing
                     holder.pressed = Task { await state.files.confirm() }
                 }
             }
-            // Until the main actor got to it.
-            while DispatchQueue.main.sync(execute: {
-                MainActor.assumeIsolated { holder.state?.files.phase != .results }
-            }) { usleep(1000) }
+            // Until the main actor got to it, but not forever if it is not refused.
+            for _ in 0..<5000 {
+                let refused = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated { holder.state?.files.phase == .results }
+                }
+                if refused { break }
+                usleep(1000)
+            }
             return try trash(url)
         }
         let state = AppState(environment: environment)
@@ -284,7 +288,7 @@ import Testing
         let gone = box.url("home/Docs/a.mov").path
 
         let search = Task { await model.scan() }
-        while model.phase == .idle { await Task.yield() }
+        try await eventually { model.phase != .idle }
         model.note(gone: [gone])
         await search.value
 
@@ -320,5 +324,48 @@ import Testing
 
         #expect(holder.seen == [true, true])
         #expect(!state.isActing && !state.settings.isLocked())
+    }
+}
+
+@MainActor @Suite struct KnownCopiesTests {
+    private func file(_ path: String, inode: UInt64, length: Int64 = 10, used: Date? = nil) -> FoundFile {
+        FoundFile(
+            path: path, size: 10, length: length, modified: Date(timeIntervalSince1970: 0), lastUsed: used,
+            kind: .other, device: 1, inode: inode, sharesSpace: false)
+    }
+
+    /// It runs while the window waits.
+    @Test func thousandsOfGroupsAreQuick() {
+        let groups = (0..<5000).map { number in
+            DuplicateGroup((0..<3).map { file("/\(number)/\($0)", inode: UInt64(number * 3 + $0 + 1)) })
+        }
+        let known = KnownCopies()
+        let elapsed = ContinuousClock().measure {
+            known.found(groups)
+            known.found(groups)
+        }
+        // Comparing every pair of groups took more than a minute.
+        #expect(elapsed < .seconds(5))
+    }
+
+    @Test func openingAFileDoesNotSplitItsGroup() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        for name in ["a", "b", "d"] { try box.file("home/Docs/" + name) }
+        func found(_ name: String, used: Date? = nil) throws -> FoundFile {
+            let path = box.url("home/Docs/" + name).path
+            var info = stat()
+            try #require(lstat(path, &info) == 0)
+            return FoundFile(
+                path: path, size: 1, length: info.st_size, modified: FileScanner.date(info.st_mtimespec),
+                lastUsed: used, kind: .other, device: UInt64(info.st_dev), inode: info.st_ino, sharesSpace: false)
+        }
+        let known = KnownCopies()
+        known.found([DuplicateGroup([try found("a"), try found("b")])])
+        known.found([DuplicateGroup([try found("a", used: Date()), try found("d")])])
+
+        #expect(known.last(in: FileReview(items: [try found("b")], refused: [])).isEmpty)
+        let all = try ["a", "b", "d"].map { try found($0) }
+        #expect(known.last(in: FileReview(items: all, refused: [])) == all.map(\.path))
     }
 }

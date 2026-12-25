@@ -124,7 +124,7 @@ import Testing
 
         // Given up while measuring.
         let run = Task { await model.scan() }
-        while model.phase == .idle { await Task.yield() }
+        try await eventually { model.phase != .idle }
         model.reset()
         await run.value
         #expect(model.phase == .idle && model.errorMessage == nil)
