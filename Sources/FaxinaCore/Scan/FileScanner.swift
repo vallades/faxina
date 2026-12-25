@@ -38,12 +38,46 @@ public struct FoundFile: Sendable, Equatable, Identifiable {
     public var inode: UInt64
     /// A clone or hard link: removing it may free less than `size`.
     public var sharesSpace: Bool
+    /// The same in every full clone, which occupies the space once. 0 when not a clone.
+    public var cloneID: UInt64 = 0
 
     public var id: String { path }
 
     /// The latest sign that someone cares about it: many programs change a file
     /// without the system counting it as opened.
     public var lastActivity: Date { max(lastUsed ?? modified, modified) }
+
+    var identity: SafetyFS.ID { SafetyFS.ID(device: device, inode: inode) }
+
+    /// Both names lead to the same blocks: a hard link or a full clone.
+    public func sharesStorage(with other: FoundFile) -> Bool {
+        device == other.device && (inode == other.inode || (cloneID != 0 && cloneID == other.cloneID))
+    }
+
+    /// Still the very file the scan saw, with nothing written to it since.
+    func matches(_ info: stat) -> Bool {
+        info.st_mode & S_IFMT == S_IFREG && isSame(info) && info.st_size == length
+            && FileScanner.date(info.st_mtimespec) == modified
+    }
+
+    func isSame(_ info: stat) -> Bool {
+        UInt64(truncatingIfNeeded: info.st_dev) == device && UInt64(info.st_ino) == inode
+    }
+
+    /// Space the files take together, with each shared block counted once.
+    public static func space(of files: [FoundFile]) -> Int64 {
+        var seenClones = Set<SafetyFS.ID>()
+        var seenFiles = Set<SafetyFS.ID>()
+        return files.reduce(0) { total, file in
+            guard seenFiles.insert(file.identity).inserted else { return total }
+            if file.cloneID != 0,
+                !seenClones.insert(SafetyFS.ID(device: file.device, inode: file.cloneID)).inserted
+            {
+                return total
+            }
+            return total + file.size
+        }
+    }
 }
 
 public struct FileScanResult: Sendable, Equatable {
@@ -78,7 +112,9 @@ public struct FileScanner: Sendable {
         try Remover.withoutDownloads { try walk(progress: progress) }
     }
 
-    private func walk(progress: (@Sendable (String) -> Void)?) throws -> FileScanResult {
+    /// `length` keeps only the files with exactly that many bytes. The caller turns
+    /// downloads off.
+    func walk(length: Int64? = nil, progress: (@Sendable (String) -> Void)?) throws -> FileScanResult {
         let exclusions = FileExclusions(protectedPaths: config.protectedPaths, home: home)
         var result = FileScanResult(files: [], filesRead: 0, unreadable: [], refusedRoots: [])
         var pending: [(components: [String], device: Int32)] = []
@@ -125,7 +161,8 @@ public struct FileScanner: Sendable {
                 } else if entry.type == VREG.rawValue {
                     result.filesRead += 1
                     guard entry.allocated >= minimumSize,
-                        let file = Self.describe(components + [entry.name], entry: entry, exclusions: exclusions)
+                        let file = Self.describe(
+                            components + [entry.name], entry: entry, exclusions: exclusions, length: length)
                     else { return }
                     result.files.append(file)
                 }
@@ -137,12 +174,13 @@ public struct FileScanner: Sendable {
         return result
     }
 
-    private static func describe(
-        _ components: [String], entry: EntryAttributes, exclusions: FileExclusions
+    static func describe(
+        _ components: [String], entry: EntryAttributes, exclusions: FileExclusions, length: Int64? = nil
     ) -> FoundFile? {
         let path = SafetyFS.join(components)
         var info = stat()
         guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+            length == nil || info.st_size == length,
             !(components.last ?? "").hasPrefix("."),
             info.st_flags & UInt32(UF_HIDDEN | SF_DATALESS) == 0,
             !exclusions.isProtected(
@@ -156,7 +194,8 @@ public struct FileScanner: Sendable {
             path: path, size: entry.allocated, length: info.st_size, modified: Self.date(info.st_mtimespec),
             lastUsed: lastUsed, kind: FileKind.of(path),
             device: UInt64(truncatingIfNeeded: info.st_dev), inode: UInt64(info.st_ino),
-            sharesSpace: info.st_nlink > 1 || (entry.cloneID != 0 && entry.privateSize < entry.allocated))
+            sharesSpace: info.st_nlink > 1 || (entry.cloneID != 0 && entry.privateSize < entry.allocated),
+            cloneID: entry.extendedFlags & UInt64(EF_SHARES_ALL_BLOCKS) != 0 ? entry.cloneID : 0)
     }
 
     static func date(_ time: timespec) -> Date {
