@@ -63,3 +63,6 @@ fastlane/test_output
 
 .swiftpm/
 .DS_Store
+
+# App montado por scripts/build-app.sh
+dist/

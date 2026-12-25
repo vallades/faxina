@@ -46,10 +46,10 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
 ## 2. App e fluxo de limpeza
 
-- [ ] App em SwiftUI usando o mesmo `FaxinaCore`, empacotado e assinado
-- [ ] Tema, barra lateral e ícones a partir do protótipo, com identidade visual própria
-- [ ] Conferir a licença das imagens geradas antes de incluí-las
-- [ ] Pedido de Acesso Total ao Disco
+- [x] App em SwiftUI usando o mesmo `FaxinaCore`, empacotado e assinado (localmente, sem notarização)
+- [x] Tema, barra lateral e ícones a partir do protótipo, com identidade visual própria
+- [x] Conferir a licença das imagens geradas antes de incluí-las ([registro](docs/assets.md))
+- [x] Pedido de Acesso Total ao Disco
 
 **Telas:** primeira execução, revisão (dependências, builds, Python e Gradle), ignorados, confirmação, limpando, concluído, histórico.
 

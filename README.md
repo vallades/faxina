@@ -10,7 +10,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Mudanças](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **O projeto está no começo.** Hoje existe uma ferramenta de linha de comando; **só o `faxina apply` mexe no disco, e só com a sua confirmação**. O app com interface ainda não foi construído: as imagens desta página são o **protótipo de design**, com dados inventados.
+> **O projeto está no começo.** Hoje existem a linha de comando e um app que limpa dependências e builds de projetos parados; **nada é removido sem a sua confirmação**. As imagens desta página são o **protótipo de design**, com dados inventados: a maior parte das telas ainda não existe.
 
 ![Início: uso do disco por categoria e verificação inteligente](docs/imagens/inicio.webp)
 
@@ -21,7 +21,8 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Achar dependências e builds de projetos parados (`node_modules`, `.next`, `.turbo`, `target`, `venv`, `.gradle`) | ✅ pronto |
 | Medir o espaço real no APFS, sem contar clones e hard links em dobro | ✅ pronto |
 | Apagar ou mandar para a Lixeira, com confirmação, simulação e histórico | ✅ pronto |
-| App com interface, barra de menus e monitor | 🗺️ planejado |
+| App com interface para essa limpeza | ✅ pronto, compilado a partir do código |
+| Barra de menus e monitor | 🗺️ planejado |
 
 ## Para onde vai
 
@@ -65,6 +66,15 @@ swift build -c release
 .build/release/faxina scan --root ~/codigo
 .build/release/faxina show
 ```
+
+Para o app, monte e abra `dist/Faxina.app`:
+
+```sh
+./scripts/build-app.sh
+open dist/Faxina.app
+```
+
+As ilustrações do app foram [geradas por IA](docs/assets.md).
 
 | Comando | O que faz |
 |---|---|

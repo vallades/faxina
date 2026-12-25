@@ -17,7 +17,7 @@ public final class CleanupModel {
         case confirming(Plan, Review)
         case cleaning(Plan, Review)
         /// `stoppedEarly`: the engine gave up, so some confirmed folders have no result.
-        case done(Plan, [ApplyResult], stoppedEarly: Bool)
+        case done(Plan, Review, [ApplyResult], stoppedEarly: Bool)
     }
 
     public private(set) var phase: Phase = .idle
@@ -44,7 +44,7 @@ public final class CleanupModel {
     public var plan: Plan? {
         switch phase {
         case .idle, .scanning: nil
-        case .results(let plan), .checking(let plan), .confirming(let plan, _), .cleaning(let plan, _), .done(let plan, _, _):
+        case .results(let plan), .checking(let plan), .confirming(let plan, _), .cleaning(let plan, _), .done(let plan, _, _, _):
             plan
         }
     }
@@ -145,14 +145,23 @@ public final class CleanupModel {
         self.applier = nil
         do {
             let results = try await applier.apply(review, progress: reporter(run))
-            phase = .done(plan, results, stoppedEarly: false)
+            phase = .done(plan, review, results, stoppedEarly: false)
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
-            phase = .done(plan, done, stoppedEarly: true)
+            phase = .done(plan, review, done, stoppedEarly: true)
         } catch {
             errorMessage = message(for: error)
             phase = .results(plan)
         }
+    }
+
+    /// Chosen folders with no result: refused at the second check, or never
+    /// reached because the engine stopped. Results come in the order of the items.
+    static func kept(_ review: Review, _ results: [ApplyResult]) -> [(path: String, reason: String)] {
+        review.refused.map { ($0.path, $0.reason) }
+            + review.items.dropFirst(results.count).map {
+                ($0.candidate.path, "Não processada: a limpeza parou antes.")
+            }
     }
 
     /// Gives up what has not acted yet. Removing cannot be interrupted here.

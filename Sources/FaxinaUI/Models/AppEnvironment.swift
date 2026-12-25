@@ -41,6 +41,7 @@ public struct AppEnvironment: Sendable {
         saveSettings: { try ConfigStore.saveUserSettings($0, replacing: $1) })
 }
 
+/// Errors quote file names and keys from the configuration: filtered like them.
 func message(for error: any Error) -> String {
-    (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    DisplayText.printable((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
 }

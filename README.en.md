@@ -5,7 +5,7 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 [Português](README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Early stage.** Today there is a command line tool; **only `faxina apply` changes your disk, and only after you confirm**. The graphical app is not built yet: the pictures here are the **design prototype**, with made-up data. The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
+> **Early stage.** Today there is a command line tool and an app that cleans dependencies and builds of idle projects; **nothing is removed without your confirmation**. The pictures here are the **design prototype**, with made-up data: most screens do not exist yet. To build the app from source, run `./scripts/build-app.sh` and open `dist/Faxina.app`. Its illustrations are [AI generated](docs/assets.md). The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
 
 ![Home screen prototype](docs/imagens/inicio.webp)
 
