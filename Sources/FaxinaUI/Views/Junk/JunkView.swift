@@ -159,6 +159,7 @@ private struct JunkResultsView: View {
             ScreenHeader(
                 title: "Lixo e caches",
                 subtitle: "Só vem marcado o que o navegador cria de novo sozinho.")
+            if model.needsAccess { FullDiskAccessButton() }
             if let text = JunkText.open(caches.items.filter { model.open.contains($0.path) }) {
                 Label {
                     Text(text).fixedSize(horizontal: false, vertical: true)
@@ -180,7 +181,7 @@ private struct JunkResultsView: View {
                     if !found.logs.isEmpty {
                         JunkFilesCard(
                             model: model, title: "Logs e relatórios antigos",
-                            detail: "Sem uso há mais de 30 dias. Vão para a Lixeira.",
+                            detail: "Sem mudanças há mais de 30 dias. Vão para a Lixeira.",
                             rows: found.logs.map {
                                 .init(
                                     id: $0.id, name: JunkText.name($0), detail: FileText.files($0.files.count),
@@ -190,7 +191,7 @@ private struct JunkResultsView: View {
                     if !found.installers.isEmpty {
                         JunkFilesCard(
                             model: model, title: "Instaladores antigos",
-                            detail: "Em Downloads, sem uso há mais de 30 dias. Vão para a Lixeira.",
+                            detail: "Em Downloads há mais de 30 dias. Vão para a Lixeira. Confira: um .dmg também pode guardar arquivos seus.",
                             rows: found.installers.map {
                                 .init(
                                     id: $0.id, name: DisplayText.printable(($0.file.path as NSString).lastPathComponent),
@@ -332,7 +333,10 @@ private struct JunkFilesCard: View {
                 Toggle(sources: rows.map(selection), isOn: \.self) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 15, weight: .semibold))
-                        Text(detail).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
+                        Text(detail)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .toggleStyle(.checkbox)

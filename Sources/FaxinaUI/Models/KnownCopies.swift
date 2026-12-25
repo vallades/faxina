@@ -30,6 +30,9 @@ final class KnownCopies {
         }
     }
 
+    static let changedMessage =
+        "Uma cópia que estava em outro lugar saiu desde a conferência, e agora não sobraria nenhuma. Nada foi movido: confira de novo."
+
     /// Of the files of `review`, the ones that would leave no copy of their content.
     /// One with a keeper never does: the keeper is compared with it before it goes.
     func last(in review: FileReview) -> [String] {

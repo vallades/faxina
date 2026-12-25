@@ -131,6 +131,8 @@ struct LogScanner: Sendable {
         {
             parts.removeLast()
         }
+        // `000003.log` is where a database keeps what was not saved elsewhere yet.
+        if parts.count == 2, parts[0].allSatisfy({ $0.isASCII && $0.isNumber }) { return false }
         return parts.count > 1 && extensions.contains(parts.last ?? "")
     }
 }

@@ -62,7 +62,9 @@ public struct JunkCleaner: Sendable {
     public func apply(_ confirmed: JunkReview, progress: (@Sendable (String) -> Void)? = nil) -> JunkResults {
         var results = JunkResults()
         do {
-            results.caches = try caches.apply(confirmed.caches, progress: progress)
+            if !confirmed.caches.items.isEmpty {
+                results.caches = try caches.apply(confirmed.caches, progress: progress)
+            }
         } catch {
             if case CacheCleaner.Failure.historyUnavailable(_, let done) = error { results.caches = done }
             results.failure = Self.describe(error)

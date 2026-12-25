@@ -4,14 +4,20 @@ public struct JunkScanResult: Sendable, Equatable {
     public var caches: CacheScanResult
     public var logs: [LogGroup]
     public var installers: [Installer]
+    /// Why no cache could be looked at. The other two do not depend on it.
+    public var cacheError: CacheScanError?
     /// What was left out, of the three.
     public var skipped: [Skipped]
 
-    public init(caches: CacheScanResult, logs: [LogGroup] = [], installers: [Installer] = [], skipped: [Skipped] = []) {
+    public init(
+        caches: CacheScanResult, logs: [LogGroup] = [], installers: [Installer] = [], skipped: [Skipped] = [],
+        cacheError: CacheScanError? = nil
+    ) {
         self.caches = caches
         self.logs = logs
         self.installers = installers
         self.skipped = skipped
+        self.cacheError = cacheError
     }
 
     public var isEmpty: Bool { caches.items.isEmpty && logs.isEmpty && installers.isEmpty }
@@ -33,13 +39,19 @@ public struct JunkScanner: Sendable {
 
     /// Throws `CancellationError` when the task is cancelled.
     public func scan(progress: (@Sendable (String) -> Void)? = nil) throws -> JunkScanResult {
-        let caches = try caches.scan(progress: progress)
+        var cacheError: CacheScanError?
+        var caches = CacheScanResult(items: [], skipped: [], unknown: 0)
+        do {
+            caches = try self.caches.scan(progress: progress)
+        } catch let error as CacheScanError {
+            cacheError = error
+        }
         progress?("Logs e relatórios de falhas")
         let logs = try logs.scan()
         progress?("Instaladores em Downloads")
         let installers = try installers.scan()
         return JunkScanResult(
             caches: caches, logs: logs.groups, installers: installers.installers,
-            skipped: caches.skipped + logs.skipped + installers.skipped)
+            skipped: caches.skipped + logs.skipped + installers.skipped, cacheError: cacheError)
     }
 }

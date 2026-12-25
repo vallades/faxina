@@ -86,7 +86,11 @@ public final class JunkModel {
             stopScan = { task.cancel() }
             let result = try await task.value
             guard run == generation else { return }
+            // With nothing else to show, the reason is all there is to say.
+            if result.isEmpty, let error = result.cacheError { throw error }
             found = result
+            needsAccess = result.cacheError == .needsAccess
+            errorMessage = result.cacheError.map { message(for: $0) }
             open = Set(result.caches.items.filter(isOpen).map(\.path))
             // Only what the app surely creates again comes chosen.
             selection = Set(result.caches.items.filter { $0.action == .delete && !open.contains($0.path) }.map(\.path))
@@ -257,6 +261,12 @@ public final class JunkModel {
         } catch {
             cancel()
             errorMessage = message(for: error)
+            return
+        }
+        // Other screens may have moved the copy that would stay.
+        guard Set(known.last(in: review.installers)).isSubset(of: lastCopies) else {
+            cancel()
+            errorMessage = KnownCopies.changedMessage
             return
         }
         let run = start(.cleaning(review))

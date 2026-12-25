@@ -14,7 +14,7 @@ public struct Installer: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Looks for installers in Downloads that nobody touched for a month. Read only: this
+/// Looks for installers that arrived in Downloads over a month ago and that nobody touched since. Read only: this
 /// type cannot remove anything.
 struct InstallerScanner: Sendable {
     static let minimumAge: TimeInterval = 30 * 24 * 3600
@@ -59,7 +59,10 @@ struct InstallerScanner: Sendable {
             found.refusedRoots.map { Skipped(path: $0.path, reason: $0.reason) }
             + found.unreadable.map { Skipped(path: $0, reason: "não foi possível ler a pasta") }
         let old = Date(timeIntervalSinceNow: -Self.minimumAge)
-        let files = found.files.filter { Self.isInstaller($0.path) && $0.lastActivity < old }
+        let files = found.files.filter { file in
+            // A copy may keep an old date, so the day it arrived counts too.
+            Self.isInstaller(file.path) && file.lastActivity < old && Self.added(file.path).map { $0 < old } == true
+        }
         guard !files.isEmpty else { return result }
         let apps = InstalledApp.all(
             in: applications, FileExclusions(protectedPaths: config.protectedPaths, home: home)
@@ -68,6 +71,11 @@ struct InstallerScanner: Sendable {
             Installer(file: file, installedApp: Self.app(of: (file.path as NSString).lastPathComponent, in: apps))
         }
         return result
+    }
+
+    /// When it was put in its folder.
+    private static func added(_ path: String) -> Date? {
+        try? URL(fileURLWithPath: path).resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
     }
 
     /// Words that an installer adds to the name of its app.

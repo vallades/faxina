@@ -1,8 +1,19 @@
-import FaxinaCore
+@testable import FaxinaCore
 import Foundation
 import Testing
 
 @testable import FaxinaUI
+
+/// Makes a file look as if it was put there, and last changed, `days` ago.
+private func age(_ path: String, days: Double) throws {
+    let date = Date(timeIntervalSinceNow: -days * 24 * 3600)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path)
+    var list = attrlist()
+    list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    list.commonattr = attrgroup_t(ATTR_CMN_ADDEDTIME)
+    var time = timespec(tv_sec: Int(date.timeIntervalSince1970), tv_nsec: 0)
+    #expect(setattrlist(path, &list, &time, MemoryLayout<timespec>.size, 0) == 0)
+}
 
 /// The apps that are open, as far as the tests are concerned.
 private final class Apps: @unchecked Sendable {
@@ -245,11 +256,10 @@ extension Sandbox {
     }
 
     private func fillFiles(_ box: Sandbox) throws {
-        let old = Date(timeIntervalSinceNow: -40 * 24 * 3600)
         let big = String(repeating: "x", count: 1_500_000)
         for path in ["home/Library/Logs/Editor/a.log", "home/Library/Logs/Editor/b.log", "home/Downloads/Editor 2.dmg"] {
             try box.file(path, big)
-            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: box.url(path).path)
+            try age(box.url(path).path, days: 40)
         }
     }
 
@@ -306,5 +316,108 @@ extension Sandbox {
         await state.junk.review()
         await state.junk.confirm()
         #expect(state.junk.errorMessage == nil && state.downloads.result?.files.isEmpty == true)
+    }
+
+    @Test func anInstallerMovedOnAnotherScreenLeavesThisOne() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try fillFiles(box)
+        let state = AppState(environment: box.environment)
+        await state.junk.scan()
+        state.junk.set(try #require(state.junk.found?.installers.first?.id), selected: true)
+        await state.downloads.scan()
+        state.downloads.set(try #require(state.downloads.result?.files.first), selected: true)
+        await state.downloads.review()
+        await state.downloads.confirm()
+        #expect(!box.exists("home/Downloads/Editor 2.dmg"))
+        #expect(state.junk.found?.installers.isEmpty == true && state.junk.selectedCount == 0)
+    }
+
+    /// Two copies: what is asked here must know when the other one is gone, even when it
+    /// went while the question was on screen.
+    @Test func warnsAboutTheLastCopyAndAsksAgainWhenItBecomesTheLast() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try fillFiles(box)
+        let path = box.url("home/Downloads/Editor 2.dmg").path
+        let copy = box.url("home/Docs/copy.dmg").path
+        try FileManager.default.createDirectory(at: box.url("home/Docs"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: path, toPath: copy)
+        var files: [FoundFile] = []
+        for folder in ["home/Downloads", "home/Docs"] {
+            let config = Config(roots: [], protectedPaths: [], idleDays: 0, rules: [], fileRoots: [box.url(folder).path])
+            files += try await FileScanner(config: config, minimumSize: 1000, home: box.url("home")).scan().files
+        }
+        #expect(files.count == 2)
+        let model = box.junk()
+        model.known.found([DuplicateGroup(files)])
+        await model.scan()
+        model.set(try #require(model.found?.installers.first?.id), selected: true)
+        await model.review()
+        #expect(model.lastCopies.isEmpty)
+        try FileManager.default.removeItem(atPath: copy)
+
+        await model.confirm()
+
+        #expect(model.phase == .results && model.errorMessage == KnownCopies.changedMessage)
+        #expect(FileManager.default.fileExists(atPath: path))
+        await model.review()
+        #expect(model.lastCopies == [path])
+        await model.confirm()
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    /// The same on the screens of personal files.
+    @Test func theOtherScreensAlsoAskAgain() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try fillFiles(box)
+        let path = box.url("home/Downloads/Editor 2.dmg").path
+        let copy = box.url("home/Docs/copy.dmg").path
+        try FileManager.default.createDirectory(at: box.url("home/Docs"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: path, toPath: copy)
+        let state = AppState(environment: box.environment)
+        await state.downloads.scan()
+        let file = try #require(state.downloads.result?.files.first)
+        let config = Config(roots: [], protectedPaths: [], idleDays: 0, rules: [], fileRoots: [box.url("home/Docs").path])
+        let other = try await FileScanner(config: config, minimumSize: 1000, home: box.url("home")).scan().files
+        state.downloads.known.found([DuplicateGroup([file] + other)])
+        state.downloads.set(file, selected: true)
+        await state.downloads.review()
+        try FileManager.default.removeItem(atPath: copy)
+        await state.downloads.confirm()
+        #expect(state.downloads.errorMessage == KnownCopies.changedMessage)
+        #expect(FileManager.default.fileExists(atPath: path))
+    }
+
+    @Test func listsTheLogsThatWereNotReached() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try fillFiles(box)
+        let model = box.junk()
+        await model.scan()
+        model.set(try #require(model.found?.logs.first?.id), selected: true)
+        await model.review()
+        guard case .confirming(let review) = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
+        #expect(review.logs.items.count == 2)
+        let results = JunkResults(logs: [FileResult(file: review.logs.items[0], outcome: .trashed(nil))])
+        #expect(JunkModel.kept(review, results).map(\.path) == [review.logs.items[1].path])
+    }
+
+    @Test func aLinkInPlaceOfTheCachesIsSaidAndTheRestIsListed() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try FileManager.default.createDirectory(at: box.url("home/Library"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: box.url("home/Library/Caches"), withDestinationURL: box.url("home/Docs"))
+        let model = box.junk()
+        await model.scan()
+        #expect(model.phase == .idle && model.errorMessage?.contains("link") == true)
+        try fillFiles(box)
+        await model.scan()
+        #expect(model.phase == .results && model.errorMessage?.contains("link") == true)
+        #expect(model.found?.logs.count == 1)
     }
 }

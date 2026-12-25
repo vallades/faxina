@@ -6,12 +6,22 @@ import Testing
 
 private let logs = "home/Library/Logs/"
 
+/// Makes a file look as if it was put there, and last changed, `days` ago.
+private func age(_ path: String, days: Double) throws {
+    let date = Date(timeIntervalSinceNow: -days * 24 * 3600)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path)
+    var list = attrlist()
+    list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    list.commonattr = attrgroup_t(ATTR_CMN_ADDEDTIME)
+    var time = timespec(tv_sec: Int(date.timeIntervalSince1970), tv_nsec: 0)
+    #expect(setattrlist(path, &list, &time, MemoryLayout<timespec>.size, 0) == 0)
+}
+
 extension FileSandbox {
     @discardableResult
     fileprivate func old(_ relative: String, days: Double = 40, kilobytes: Int = 100) throws -> String {
         let path = try file(relative, kilobytes: kilobytes)
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date(timeIntervalSinceNow: -days * 24 * 3600)], ofItemAtPath: path)
+        try age(path, days: days)
         return path
     }
 
@@ -26,7 +36,8 @@ extension FileSandbox {
     }
 
     fileprivate func mover(
-        _ purpose: FileTrasher.Purpose, protected: [String] = [], willMove: @escaping @Sendable () -> Void = {}
+        _ purpose: FileTrasher.Purpose, protected: [String] = [], inUse: InUseGuard = InUseGuard(),
+        willMove: @escaping @Sendable () -> Void = {}
     ) throws -> FileTrasher {
         let trash = path("trash")
         var config = config([], protected: protected)
@@ -37,7 +48,7 @@ extension FileSandbox {
                 let destination = URL(fileURLWithPath: trash + "/" + UUID().uuidString)
                 try FileManager.default.moveItem(at: url, to: destination)
                 return destination
-            }, home: home, willMove: willMove)
+            }, inUse: inUse, home: home, willMove: willMove)
     }
 
     fileprivate func names(_ result: LogScanner.Result) -> [String] {
@@ -70,6 +81,7 @@ extension FileSandbox {
         ("a.log", true), ("a.LOG", true), ("a.log.1", true), ("a.log.old", true), ("a.log.0.gz", true),
         ("a.b.crash", true), ("a.2026.ips", true), ("log", false), (".log", false), ("a.txt", false), ("a.gz", false),
         ("a.log.zip", false), ("catalog", false), ("a.1", false), ("a.", false), ("a.log.", false), ("a.log.db", false),
+        ("000003.log", false), ("000003.log.1", false), ("app.000003.log", true),
     ])
     func knowsTheNameOfALog(_ name: String, _ expected: Bool) {
         #expect(LogScanner.isLog(name) == expected)
@@ -135,6 +147,18 @@ extension FileSandbox {
 
         #expect(result.installers.map { ($0.file.path as NSString).lastPathComponent } == ["Editor-1.2.dmg", "Tool.pkg"])
         #expect(result.installers.map(\.installedApp) == ["Editor", nil])
+    }
+
+    /// Copying or unpacking keeps the old date of the file.
+    @Test func whatJustArrivedIsNotOld() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let path = try box.file("home/Downloads/Tool.pkg", kilobytes: 200)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -400 * 24 * 3600)], ofItemAtPath: path)
+        #expect(try box.installerScanner().scan().installers.isEmpty)
+        try age(path, days: 40)
+        #expect(try box.installerScanner().scan().installers.count == 1)
     }
 
     @Test(arguments: [
@@ -205,6 +229,59 @@ extension FileSandbox {
         forged.modified = FileScanner.date(info.st_mtimespec)
         forged.length = info.st_size
         #expect(try box.mover(.logs).review([forged]).refused.first?.reason.contains("recente") == true)
+    }
+
+    @Test func anythingElseInTheLogsFolderIsRefused() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.old(logs + "Editor/main.log")
+        let log = try #require(try box.logScanner().scan().groups.first?.files.first)
+        for name in ["Editor/data.sqlite", "Editor/000003.log", ".hidden/main.log", "Repo/main.log"] {
+            var forged = log
+            forged.path = try box.old(logs + name)
+            if name.hasPrefix("Repo") { try box.folder(logs + "Repo/.git") }
+            var info = stat()
+            #expect(lstat(forged.path, &info) == 0)
+            forged.inode = UInt64(info.st_ino)
+            forged.modified = FileScanner.date(info.st_mtimespec)
+            #expect(forged.matches(info))
+            #expect(try box.mover(.logs).review([forged]).refused.count == 1, "\(name)")
+        }
+    }
+
+    /// Only for logs may one answer about open files serve more than one file.
+    @Test(arguments: [(FileTrasher.Purpose.logs, 1), (.installers, 3), (.personal, 3)])
+    func asksWhatIsOpenForEachFile(_ purpose: FileTrasher.Purpose, _ expected: Int) async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        // Counts the calls and answers as the real one.
+        let count = box.path("count")
+        let script = box.path("lsof.sh")
+        try "#!/bin/sh\necho x >> '\(count)'\nexec /usr/sbin/lsof \"$@\"\n".write(
+            toFile: script, atomically: true, encoding: .utf8)
+        chmod(script, 0o755)
+        let place = [.logs: logs, .installers: "home/Downloads/", .personal: "home/Docs/"][purpose] ?? ""
+        for name in ["a", "b", "c"] { try box.old(place + name + (purpose == .logs ? ".log" : ".dmg")) }
+        let files =
+            purpose == .logs
+            ? try box.logScanner().scan().groups.flatMap(\.files) : try await box.scan([String(place.dropLast())]).files
+        let guardian = InUseGuard(executableURL: URL(fileURLWithPath: script))
+        let mover =
+            purpose == .personal
+            ? FileTrasher(
+                config: box.config(), history: box.history, trash: { _ in nil }, inUse: guardian, home: box.home)
+            : try box.mover(purpose, inUse: guardian)
+        let review = try mover.review(files)
+        #expect(review.items.count == 3)
+        try FileManager.default.removeItem(atPath: count)
+
+        let clock = ContinuousClock.now
+        _ = try mover.apply(review)
+
+        let calls = try String(contentsOfFile: count, encoding: .utf8).split(separator: "\n").count
+        // On a slow machine one answer may expire before the last log.
+        if purpose == .logs, ContinuousClock.now - clock > .seconds(2) { return }
+        #expect(calls == expected)
     }
 
     @Test func aLogOpenInAProgramStays() throws {
@@ -323,6 +400,38 @@ extension FileSandbox {
         #expect(results.failure?.contains("histórico") == true)
         #expect(results.caches.count == 1 && results.logs.count == 1 && results.installers.isEmpty)
         #expect(box.exists("home/Downloads/Editor.dmg"))
+    }
+
+    @Test func aProblemWithTheCachesDoesNotHoldTheRest() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        _ = try fill(box)
+        let caches = box.path("home/Library/Caches")
+        try FileManager.default.moveItem(atPath: caches, toPath: box.path("elsewhere"))
+        symlink(box.path("elsewhere"), caches)
+
+        let found = try JunkScanner(config: box.config([]), home: box.home, applications: []).scan()
+
+        #expect(found.cacheError == .isLink && found.caches.items.isEmpty)
+        #expect(found.logs.count == 1 && found.installers.count == 1)
+        let cleaner = try cleaner(box)
+        let results = cleaner.apply(try review(cleaner, found))
+        #expect(results.failure == nil && results.count == 3)
+        #expect(box.exists("elsewhere/Firefox/Profiles/a/cache2/data"))
+    }
+
+    @Test func aFailureOfTheCachesStopsBeforeTheLogs() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let found = try fill(box)
+        let cleaner = try cleaner(box)
+        let review = try review(cleaner, found)
+        let caches = box.path("home/Library/Caches")
+        try FileManager.default.moveItem(atPath: caches, toPath: box.path("elsewhere"))
+        symlink(box.path("elsewhere"), caches)
+        let results = cleaner.apply(review)
+        #expect(results.failure != nil && results.count == 0)
+        #expect(box.exists(logs + "Editor/a.log") && box.exists("elsewhere/Firefox/Profiles/a/cache2/data"))
     }
 
     @Test func stoppingLeavesTheRest() async throws {
