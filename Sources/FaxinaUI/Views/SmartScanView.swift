@@ -146,7 +146,9 @@ private struct SmartResultsView: View {
     }
 
     private func cards(_ steps: [SmartScanModel.Step], prominent: Bool) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: steps.count), spacing: 12) {
+        // The wide cards only need a third line for the longest text.
+        let lines = prominent && !steps.contains(where: model.isFromBefore) ? 2 : 3
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: steps.count), spacing: 12) {
             ForEach(steps, id: \.self) { step in
                 let status = model.status(of: step)
                 let detail = SmartText.detail(step, status, old: model.isFromBefore(step))
@@ -172,7 +174,7 @@ private struct SmartResultsView: View {
                         Text(detail)
                             .font(.system(size: 12))
                             .foregroundStyle(SmartText.needsAttention(status) ? Theme.amber : Theme.secondaryText)
-                            .lineLimit(3, reservesSpace: true)
+                            .lineLimit(lines, reservesSpace: true)
                             .multilineTextAlignment(.leading)
                             .help(detail)
                     }
