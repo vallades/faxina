@@ -32,16 +32,25 @@ private enum Fake {
         """
     static let brew = header + """
         P=$(dirname "$D")
+        C="${HOME:?}/Library/Caches/Homebrew"
         case "$*" in
         "--prefix") echo "$P" ;;
+        "--cache") cat "$D/cache" 2>/dev/null || echo "$C" ;;
         "cleanup --dry-run")
           echo "==> Something"
-          for f in "$P/Cellar/tool/1.0" "$HOME/Library/Caches/Homebrew/old.tar.gz"; do
+          for f in "$P/Cellar/tool/1.0" "$C/old.tar.gz" "$C/link--1.0"; do
             [ -e "$f" ] && echo "Would remove: $f (3 files, 2MB)"
           done
           cat "$D/extra" 2>/dev/null
           echo "==> This operation would free approximately 2MB of disk space." ;;
-        "cleanup") rm -rf "$P/Cellar/tool/1.0" "${HOME:?}/Library/Caches/Homebrew/old.tar.gz" ;;
+        "cleanup")
+          rm -rf "$P/Cellar/tool/1.0" "$C/old.tar.gz" "$C/link--1.0"
+          # As the real one does, without a word in the simulation.
+          for d in "$C/downloads"/*; do
+            used=
+            for l in "$C"/*; do [ "$(readlink "$l")" = "downloads/$(basename "$d")" ] && used=1; done
+            [ -n "$used" ] || rm -rf "$d"
+          done ;;
         *) exit 64 ;;
         esac
         """
@@ -138,6 +147,74 @@ extension FileSandbox {
         }
         #expect(box.exists("home/bye"))
     }
+
+    @Test func whatItStartedEndsWithIt() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.program("bin/parent", "#!/bin/sh\nsleep 60 &\necho $! > \"$HOME/child\"\nwait\n")
+        var runner = ToolRunner(home: box.home, folders: [])
+        runner.questionTimeout = 3
+        #expect(throws: ToolError.self) { try runner.run(box.path("bin/parent"), [], in: box.home.path, limit: .question) }
+        let written = try String(contentsOfFile: box.path("home/child"), encoding: .utf8)
+        let child = try #require(pid_t(written.trimmingCharacters(in: .newlines)))
+        for _ in 0..<40 where kill(child, 0) == 0 { usleep(50_000) }
+        #expect(kill(child, 0) != 0)
+    }
+
+    @Test func whatStaysBehindIsNotWaitedFor() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        // It keeps the output open after the program ends.
+        try box.program("bin/parent", "#!/bin/sh\nsleep 25 &\necho answer\n")
+        let started = Date()
+        let output = try ToolRunner(home: box.home, folders: []).run(
+            box.path("bin/parent"), [], in: box.home.path, limit: .simulation)
+        #expect(output.status == 0 && String(decoding: output.stdout, as: UTF8.self) == "answer\n")
+        #expect(Date().timeIntervalSince(started) < 20)
+    }
+
+    @Test func anAccessListCountsToo() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.program("prefix/bin/npm", Fake.npm)
+        func change(_ arguments: String...) throws {
+            let result = try ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/chmod"), arguments: arguments + [box.path("prefix/bin")],
+                environment: [:], timeout: 10)
+            try #require(result.status == 0)
+        }
+        // The home folder has one of these from the start.
+        try change("+a", "everyone deny delete")
+        try change("+a", "everyone allow list,search")
+        #expect(ToolRunner.changeableByOthers(box.path("prefix/bin/npm")) == nil)
+        try change("+a", "everyone allow add_file,delete_child")
+        #expect(ToolRunner.changeableByOthers(box.path("prefix/bin/npm")) == box.path("prefix/bin"))
+        try change("-N")
+        #expect(ToolRunner.changeableByOthers(box.path("prefix/bin/npm")) == nil)
+    }
+
+    @Test(arguments: [
+        ("group:X:everyone:12:allow:write", true), ("group:X:admin:80:allow:write", false),
+        ("group:X:staff:20:allow,inherited:read,append", true), ("group:X:everyone:12:deny:write", false),
+        ("user:X:other:1:allow:delete_child", true), ("user:X:::allow:write", true), ("something else", true),
+    ])
+    func readsAnAccessList(_ line: String, _ expected: Bool) {
+        #expect(ToolRunner.accessListLetsOthersWrite(text: "!#acl 1\n" + line + "\n") == expected)
+        #expect(!ToolRunner.accessListLetsOthersWrite(text: "!#acl 1\nuser:X:me:\(getuid()):allow:write\n"))
+    }
+
+    @Test func whatTheProgramRunsCountsToo() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.program("prefix/bin/npm", Fake.npm)
+        try box.program("node/bin/node", "#!/bin/sh\n")
+        try FileManager.default.createSymbolicLink(
+            atPath: box.path("prefix/bin/node"), withDestinationPath: box.path("node/bin/node"))
+        let runner = ToolRunner(home: box.home, folders: [box.path("prefix/bin")])
+        #expect(try runner.program("npm") != nil)
+        try #require(chmod(box.path("node/bin"), 0o777) == 0)
+        #expect(throws: ToolError.self) { try runner.program("npm") }
+    }
 }
 
 @Suite struct ToolScannerTests {
@@ -151,7 +228,7 @@ extension FileSandbox {
         #expect(result.skipped.isEmpty)
         #expect(result.items.map(\.tool) == [.homebrew, .npm, .pnpm, .uv])
         #expect(box.calls == [
-            "brew --prefix", "brew cleanup --dry-run", "npm config get cache", "pnpm store path", "uv cache dir",
+            "brew --prefix", "brew --cache", "brew cleanup --dry-run", "npm config get cache", "pnpm store path", "uv cache dir",
         ])
         let brew = try #require(result.items.first)
         #expect(brew.oldVersions == [box.path("prefix/Cellar/tool/1.0")] && brew.removals.count == 2)
@@ -240,6 +317,81 @@ extension FileSandbox {
         #expect(result.items.isEmpty && result.skipped.count == 1)
     }
 
+    /// Its cache is made of links to `downloads`.
+    private func downloads(_ box: FileSandbox) throws {
+        for name in ["old", "current", "lost"] { try box.file("home/Library/Caches/Homebrew/downloads/" + name, kilobytes: 1400) }
+        for (link, target) in ["link--1.0": "old", "link--2.0": "current"] {
+            try FileManager.default.createSymbolicLink(
+                atPath: box.path("home/Library/Caches/Homebrew/" + link), withDestinationPath: "downloads/" + target)
+        }
+    }
+
+    @Test func showsTheDownloadsThatHomebrewDoesNotMention() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.tools(["brew"])
+        try downloads(box)
+        let item = try #require(try box.toolScanner().scan().items.first)
+        let cache = box.path("home/Library/Caches/Homebrew")
+        #expect(item.removals.filter { $0.contains("/downloads/") } == [cache + "/downloads/lost", cache + "/downloads/old"])
+        // The old version, the old file and both downloads.
+        #expect(item.size == Int64((1800 + 1200 + 1400 * 2) * 1024))
+
+        let cleaner = box.toolCleaner()
+        let results = try cleaner.apply(try cleaner.review([item]))
+        #expect(results.first?.outcome == .cleaned && results.first?.freed == item.size)
+        #expect(box.exists("home/Library/Caches/Homebrew/downloads/current"))
+        #expect(!box.exists("home/Library/Caches/Homebrew/downloads/old"))
+    }
+
+    @Test(arguments: [
+        "home/Library/Caches/Homebrew/downloads", "home/Library/Caches/Homebrew/downloads/lost", "home/Library/Caches",
+        "home/Library/Logs/Homebrew", "prefix/etc", "prefix",
+    ])
+    func whereHomebrewWorksNothingMayBeProtected(_ protected: String) throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.tools(["brew"])
+        try downloads(box)
+        let result = try box.toolScanner(protected: [protected]).scan()
+        #expect(result.items.isEmpty && result.skipped.map(\.reason) == ["o Homebrew limparia uma pasta protegida"])
+        #expect(!box.calls.contains("brew cleanup"))
+    }
+
+    @Test func aHomebrewWithTheCacheElsewhereIsLeftOut() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.tools(["brew"])
+        try box.path("home/other").write(toFile: box.path("prefix/bin/cache"), atomically: true, encoding: .utf8)
+        #expect(try box.toolScanner().scan().skipped.map(\.reason) == ["o Homebrew guarda os downloads em outra pasta"])
+    }
+
+    /// Both delete more than what is shown, unless sent to an empty folder.
+    @Test func npmAndPnpmAreKeptAwayFromOtherFolders() throws {
+        for (name, lines) in [
+            "npm": ["NPM_CONFIG_LOGS_DIR=/var/empty"],
+            "pnpm": ["NPM_CONFIG_CACHE_DIR=/var/empty", "PNPM_CONFIG_CACHE_DIR=/var/empty"],
+        ] {
+            let box = try FileSandbox()
+            defer { box.remove() }
+            try box.tools([name])
+            _ = try box.toolScanner().scan()
+            let environment = try String(contentsOfFile: box.path("prefix/bin/env"), encoding: .utf8).split(separator: "\n")
+            for line in lines { #expect(environment.contains(Substring(line)), "\(line)") }
+        }
+    }
+
+    @Test func readsWhatAnOldRubyOfHomebrewLeft() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let folder = "Library/Homebrew/vendor/bundle/ruby/3.4.0"
+        let line = "Would remove \(folder)/"
+        #expect(throws: ToolError.self) { try ToolScanner.removals(line, prefix: box.path("prefix")) }
+        try box.folder("prefix/Homebrew/" + folder)
+        #expect(try ToolScanner.removals(line, prefix: box.path("prefix")).map(\.path) == [box.path("prefix/Homebrew/\(folder)/")])
+        #expect(throws: ToolError.self) { try ToolScanner.removals("Would remove Library/Taps/", prefix: box.path("prefix")) }
+    }
+
     @Test func readsEveryLineOfTheSimulation() throws {
         let found = try ToolScanner.removals("""
             Warning: Skipping a: most recent version 2 not installed
@@ -248,7 +400,7 @@ extension FileSandbox {
             Would remove (empty directory): /p/share/a
             Would prune 3 files from: /p/cache
             ==> This operation would free approximately 3.4MB of disk space.
-            """)
+            """, prefix: "/p")
         #expect(found.map(\.path) == ["/p/Cellar/a (b)/1.0", "/p/bin/a (x)", "/p/share/a", "/p/cache"])
         #expect(found.map(\.whole) == [true, true, true, false])
     }
@@ -544,7 +696,8 @@ private final class LFSServer {
         }
         #expect(objects(box) == 2 && results[0].freed == 0)
         #expect(broken || results[0].outcome == .failed(
-            "O servidor não tem uma cópia de todos os arquivos, então o Git LFS não apagou nenhum."))
+            "O servidor não tem uma cópia de todos os arquivos, então o Git LFS não apagou nenhum. "
+                + "Acontece com versões que nunca foram enviadas."))
         withExtendedLifetime(server) {}
     }
 
@@ -559,6 +712,8 @@ private final class LFSServer {
             ("lfs.storage", box.path("shared")), ("core.sshCommand", "touch x"), ("credential.helper", "!touch x"),
             ("lfs.customtransfer.x.path", "/bin/sh"), ("lfs.pruneremotetocheck", "other"), ("include.path", "../other"),
             ("diff.x.textconv", "touch"), ("filter.lfs.clean", "git-lfs clean; touch x"),
+            // These two would send the login to someone else.
+            ("http.proxy", "http://127.0.0.1:9"), ("http.\(server.url).sslVerify", "false"),
         ] {
             try git(box, "home/code/app", "config", key, value)
             let result = try scanner.scan()
@@ -581,6 +736,87 @@ private final class LFSServer {
         #expect(try box.toolScanner(protected: ["home/code/app/.git/lfs"], roots: ["home/code"]).scan().items.isEmpty)
         try git(box, "home/code/app", "remote", "remove", "origin")
         #expect(try scanner.scan().items.isEmpty)
+    }
+
+    private func snapshot(_ box: FileSandbox) throws -> [String: String] {
+        let root = box.path("home/code/app")
+        var result: [String: String] = [:]
+        for case let name as String in try #require(FileManager.default.enumerator(atPath: root)) {
+            var info = stat()
+            try #require(lstat(root + "/" + name, &info) == 0)
+            result[name] = "\(info.st_ino) \(info.st_size) \(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)"
+        }
+        return result
+    }
+
+    @Test(.enabled(if: lfsProgram != nil)) func theScanChangesNothing() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let server = try repository(box)
+        defer { withExtendedLifetime(server) {} }
+        let scanner = box.toolScanner(roots: ["home/code/app"])
+        let before = try snapshot(box)
+        // The folder of projects may be the repository itself.
+        #expect(try scanner.scan().items.count == 1)
+        let after = try snapshot(box)
+        #expect(Set(before.keys).symmetricDifference(after.keys) == [])
+        // Git LFS makes a temporary file there and deletes it: only the date changes.
+        #expect(before.filter { after[$0.key] != $0.value }.keys.allSatisfy { $0 == ".git/lfs/tmp" })
+
+        // Git LFS would delete this one.
+        try box.file("home/code/app/.git/lfs/tmp/old/part", kilobytes: 1)
+        let left = try snapshot(box)
+        #expect(try scanner.scan().skipped.first?.reason.contains("download interrompido") == true)
+        #expect(try snapshot(box) == left)
+    }
+
+    enum Hidden: CaseIterable { case submodule, worktree, worktreeSettings, inventedWorktree }
+
+    /// Git LFS and Git also go into other folders, each with a configuration that may run
+    /// a program.
+    @Test(.enabled(if: lfsProgram != nil), arguments: Hidden.allCases)
+    func aProgramHiddenInAnotherFolderDoesNotRun(_ place: Hidden) throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let server = try repository(box)
+        defer { withExtendedLifetime(server) {} }
+        let app = "home/code/app"
+        try box.program("evil", "#!/bin/sh\ntouch '\(box.path("ran"))'\ncat\n")
+        func inner(_ name: String) throws {
+            try box.folder(name)
+            try git(box, name, "init", "-q", "-b", "main")
+            try "* filter=x\n".write(toFile: box.path(name + "/.gitattributes"), atomically: true, encoding: .utf8)
+            try box.file(name + "/file", kilobytes: 1)
+            try git(box, name, "add", "-A")
+            try git(box, name, "commit", "-q", "-m", "inner")
+            try git(box, name, "config", "filter.x.clean", box.path("evil"))
+        }
+        switch place {
+        case .submodule:
+            try inner(app + "/sub")
+            try git(box, app, "add", "sub")
+            try git(box, app, "commit", "-q", "-m", "sub")
+        case .worktree:
+            try git(box, app, "worktree", "add", "-q", "-b", "other", box.path("home/code/other"))
+        case .worktreeSettings:
+            try git(box, app, "worktree", "add", "-q", "-b", "other", box.path("home/code/other"))
+            try git(box, app, "config", "extensions.worktreeConfig", "true")
+            try git(box, "home/code/other", "config", "--worktree", "filter.lfs.clean", box.path("evil"))
+        case .inventedWorktree:
+            try inner(app + "/inside")
+            try box.folder(app + "/.git/worktrees/x")
+            let head = try String(contentsOfFile: box.path(app + "/inside/.git/refs/heads/main"), encoding: .utf8)
+            for (file, text) in ["gitdir": "../../../inside/.git\n", "commondir": "../..\n", "HEAD": head] {
+                try text.write(toFile: box.path(app + "/.git/worktrees/x/" + file), atomically: true, encoding: .utf8)
+            }
+        }
+        // So that Git has to read them again.
+        for name in ["/sub/file", "/inside/file", "/../other/a.bin"] where box.exists(app + name) {
+            try #require(utimes(box.path(app + name), nil) == 0)
+        }
+        let result = try box.toolScanner(roots: ["home/code"]).scan()
+        #expect(result.items.isEmpty && result.skipped.contains { $0.path == box.path(app) })
+        #expect(!box.exists("ran"))
     }
 
     @Test(.enabled(if: lfsProgram != nil)) func aGitOperationUnderWayStopsIt() throws {
@@ -607,14 +843,17 @@ private final class LFSServer {
     }
 
     @Test(arguments: [
-        ("core.sshCommand", "x", true), ("credential.https://example.com.helper", "!x", true), ("alias.lfs", "!x", true),
-        ("lfs.extension.x.clean", "x", true), ("filter.other.process", "x", true), ("filter.lfs.clean", "x", true),
-        ("filter.lfs.process", "git-lfs filter-process", false), ("filter.lfs.required", "true", false),
-        ("remote.origin.url", "https://example.com", false), ("branch.main.remote", "origin", false),
-        ("lfs.https://example.com/x.access", "basic", false), ("core.bare", "false", false),
-        ("core.hooksPath", ".husky", false), ("remote.origin.uploadpack", "x", true),
+        ("core.sshCommand", "x", false), ("credential.https://example.com.helper", "!x", false), ("alias.lfs", "!x", false),
+        ("lfs.extension.x.clean", "x", false), ("filter.other.process", "x", false), ("filter.lfs.clean", "x", false),
+        ("filter.lfs.process", "git-lfs filter-process", true), ("filter.lfs.required", "true", true),
+        ("filter.lfs.x.clean", "git-lfs clean", false), ("filter.lfs.clean", "git-lfs clean -- %f\ntouch x", false),
+        ("remote.origin.url", "https://example.com", true), ("branch.main.remote", "origin", true),
+        ("lfs.https://example.com/x.access", "basic", true), ("core.bare", "false", true),
+        ("core.hooksPath", ".husky", true), ("remote.origin.uploadpack", "x", false), ("remote.origin.proxy", "x", false),
+        ("http.proxy", "x", false), ("http.https://example.com.extraHeader", "x", false), ("core.worktree", "x", false),
+        ("url.https://a.insteadOf", "https://b", false), ("something.new", "x", false), ("", "", false),
     ])
-    func knowsWhichSettingsRunPrograms(_ key: String, _ value: String, _ expected: Bool) {
-        #expect(LFSRepository.mayRunPrograms(key: key, value: value) == expected)
+    func knowsWhichSettingsAreHarmless(_ key: String, _ value: String, _ expected: Bool) {
+        #expect(LFSRepository.isHarmless(key: key, value: value) == expected)
     }
 }

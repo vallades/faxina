@@ -172,7 +172,8 @@ public struct ToolCleaner: Sendable {
     private static func explain(_ item: ToolItem, _ output: ProcessRunner.Output) -> String {
         let text = String(decoding: output.stdout + output.stderr, as: UTF8.self)
         if item.tool == .gitLFS, text.contains("missing on remote") {
-            return "O servidor não tem uma cópia de todos os arquivos, então o Git LFS não apagou nenhum."
+            return "O servidor não tem uma cópia de todos os arquivos, então o Git LFS não apagou nenhum. "
+                + "Acontece com versões que nunca foram enviadas."
         }
         return "O \(item.tool.programName) terminou com erro (código \(output.status))."
     }

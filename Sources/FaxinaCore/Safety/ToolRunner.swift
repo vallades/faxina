@@ -30,8 +30,12 @@ struct ToolRunner: Sendable {
             let path = folder + "/" + name
             guard case .success = SafetyFS.lstat(path) else { continue }
             guard access(path, X_OK) == 0 else { continue }
-            if let weak = Self.changeableByOthers(path) {
-                throw ToolError("outra pessoa deste Mac pode alterar \(weak), então o programa não é usado")
+            // These ones are run by the others, and are looked for in the same folder first.
+            let helpers = ["node", "git"].map { folder + "/" + $0 }.filter { access($0, X_OK) == 0 }
+            for each in [path] + helpers {
+                if let weak = Self.changeableByOthers(each) {
+                    throw ToolError("outra pessoa deste Mac pode alterar \(weak), então o programa não é usado")
+                }
             }
             return path
         }
@@ -63,13 +67,44 @@ struct ToolRunner: Sendable {
                     pending.append(base + SafetyFS.split(target) + components.dropFirst(index + 1))
                     break
                 }
-                let administrators: Set<gid_t> = [0, 80]
-                if info.st_mode & S_IWOTH != 0 || (info.st_mode & S_IWGRP != 0 && !administrators.contains(info.st_gid)) {
+                if info.st_mode & S_IWOTH != 0 || (info.st_mode & S_IWGRP != 0 && !administrators.contains(info.st_gid))
+                    || accessListLetsOthersWrite(current) {
                     return current
                 }
             }
         }
         return nil
+    }
+
+    private static let administrators: Set<gid_t> = [0, 80]
+
+    /// The access list, that macOS keeps besides the usual permissions.
+    private static func accessListLetsOthersWrite(_ path: String) -> Bool {
+        guard let list = acl_get_link_np(path, ACL_TYPE_EXTENDED) else {
+            return ![ENOENT, ENOTSUP, EOPNOTSUPP].contains(errno)
+        }
+        defer { acl_free(UnsafeMutableRawPointer(list)) }
+        guard let text = acl_to_text(list, nil) else { return true }
+        defer { acl_free(text) }
+        return accessListLetsOthersWrite(text: String(cString: text))
+    }
+
+    /// Lines such as `group:<identifier>:everyone:12:allow,file_inherit:read,write`.
+    static func accessListLetsOthersWrite(text: String) -> Bool {
+        let changes: Set<Substring> = [
+            "write", "append", "delete", "delete_child", "add_file", "add_subdirectory", "writesecurity", "chown",
+        ]
+        return text.split(separator: "\n").contains { line in
+            if line.hasPrefix("!#acl") { return false }
+            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
+            guard fields.count == 6 else { return true }
+            guard fields[4].split(separator: ",").contains("allow"),
+                !changes.isDisjoint(with: fields[5].split(separator: ","))
+            else { return false }
+            let id = UInt32(fields[3])
+            let trusted = fields[0] == "user" ? [0, getuid()].contains(id) : id.map(administrators.contains) == true
+            return !trusted
+        }
     }
 
     enum Limit { case question, simulation, command }

@@ -3,7 +3,7 @@ import Foundation
 /// The old Git LFS files of one repository.
 ///
 /// A repository may come from anywhere, and its configuration can name programs that Git
-/// runs. The ones that do are left out.
+/// runs. Only the ones whose whole configuration is known to be harmless are used.
 struct LFSRepository {
     let path: String
     let program: String
@@ -27,9 +27,12 @@ struct LFSRepository {
     func item(check: (String) throws -> Void) throws -> ToolItem? {
         let storage = path + "/.git/lfs"
         let objects = storage + "/objects"
-        try check(path)
+        try check(path + "/.git")
         try check(objects)
-        try refusePrograms()
+        try refuseOtherFolders()
+        try refuseLeftovers()
+        try refuseUnknownSettings()
+        try refuseSubmodules()
 
         let settings = try settings()
         guard let own = settings["LocalGitStorageDir"], SafetyFS.realPath(own) == SafetyFS.realPath(path + "/.git"),
@@ -67,9 +70,45 @@ struct LFSRepository {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    // MARK: - Other repositories
+
+    /// The simulation of Git LFS also goes into every worktree, and Git into every
+    /// submodule. Each one has a configuration of its own, that is not read here.
+    private func refuseOtherFolders() throws {
+        if case .success = SafetyFS.lstat(path + "/.git/commondir") { throw Self.others }
+        for name in ["worktrees", "modules"] {
+            let folder = path + "/.git/" + name
+            guard case .success = SafetyFS.lstat(folder) else { continue }
+            guard case .success(let listing) = FileSystem.list(folder), listing.entries.isEmpty else { throw Self.others }
+        }
+    }
+
+    private static let others = ToolError("tem outras cópias de trabalho ou submódulos, que a Faxina não confere")
+
+    /// The ones that Git knows about, even with no folder in `.git/modules`.
+    private func refuseSubmodules() throws {
+        for arguments in [["ls-files", "--stage", "-z"], ["ls-tree", "-r", "-z", "HEAD"]] {
+            let entries = try run(Self.git, arguments, limit: .question).utf8.split(separator: 0)
+            if entries.contains(where: { $0.starts(with: "160000 ".utf8) }) { throw Self.others }
+        }
+    }
+
+    /// Git LFS deletes what an interrupted download left here, even when only asked to
+    /// simulate. A scan changes nothing, so it does not ask.
+    private func refuseLeftovers() throws {
+        var pending = [path + "/.git/lfs/tmp"]
+        while let folder = pending.popLast() {
+            guard case .success = SafetyFS.lstat(folder) else { continue }
+            guard case .success(let listing) = FileSystem.list(folder),
+                listing.entries.allSatisfy({ $0.kind == .directory })
+            else { throw ToolError("tem restos de um download interrompido do Git LFS") }
+            pending += listing.entries.map { folder + "/" + $0.name }
+        }
+    }
+
     // MARK: - Configuration
 
-    private func refusePrograms() throws {
+    private func refuseUnknownSettings() throws {
         let output = try run(Self.git, ["config", "--list", "--show-scope", "--includes", "-z"], limit: .question)
         let fields = output.split(separator: "\0", omittingEmptySubsequences: false)
         for index in stride(from: 0, to: fields.count - 1, by: 2) where fields[index] != "command" {
@@ -78,30 +117,48 @@ struct LFSRepository {
             // The user's own settings may name programs, but not skip the verification.
             let isOwn = ["local", "worktree"].contains(fields[index])
             let last = parts[0].lowercased().split(separator: ".").last.map(String.init) ?? ""
-            if Self.verification.contains(last) || (isOwn && Self.mayRunPrograms(key: String(parts[0]), value: value)) {
-                throw ToolError("a configuração do repositório muda como o Git trabalha (\(parts[0]))")
+            if Self.verification.contains(last) || (isOwn && !Self.isHarmless(key: String(parts[0]), value: value)) {
+                throw ToolError("a configuração dele tem algo que a Faxina não reconhece (\(parts[0]))")
             }
         }
     }
 
-    /// Settings, by their last part, whose value is a program or that lead to one.
-    private static let programs: Set<String> = [
-        "sshcommand", "askpass", "gitproxy", "helper", "program", "textconv", "command", "external", "clean", "smudge",
-        "process", "driver", "standalonetransferagent", "vcs", "uploadpack", "receivepack", "editor", "pager",
-        "alternaterefscommand", "worktree", "storage", "path", "cmd", "sslkey", "sslcert",
-    ]
-
     /// Settings that change who is asked about the copies, or whether anyone is.
     private static let verification: Set<String> = ["standalonetransferagent", "sshtransfer", "pruneremotetocheck"]
 
-    static func mayRunPrograms(key: String, value: String) -> Bool {
+    /// Settings of a repository that name no program, and send nothing to another server
+    /// than the one shown. `core.hooksPath` and `core.fsmonitor` are replaced by ours.
+    private static let harmless: Set<String> = [
+        "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase",
+        "core.precomposeunicode", "core.symlinks", "core.autocrlf", "core.safecrlf", "core.eol", "core.quotepath",
+        "core.longpaths", "core.untrackedcache", "core.preloadindex", "core.compression", "core.bigfilethreshold",
+        "core.commitgraph", "core.multipackindex", "core.hookspath", "core.fsmonitor", "extensions.objectformat",
+        "commit.gpgsign", "tag.gpgsign", "pull.rebase", "pull.ff", "push.default", "push.autosetupremote",
+        "push.followtags", "fetch.prune", "merge.ff", "merge.conflictstyle", "rebase.autostash", "rebase.autosquash",
+        "rerere.enabled", "init.defaultbranch", "gc.auto", "index.version", "http.postbuffer",
+        "lfs.url", "lfs.repositoryformatversion", "lfs.locksverify", "lfs.concurrenttransfers",
+        "lfs.activitytimeout", "lfs.dialtimeout", "lfs.fetchinclude", "lfs.fetchexclude", "lfs.fetchrecentrefsdays",
+        "lfs.fetchrecentcommitsdays", "lfs.fetchrecentremoterefs", "lfs.fetchrecentalways", "lfs.pruneoffsetdays",
+    ]
+
+    /// The same for the ones with a name in the middle: the first part and the last.
+    private static let harmlessNamed: [String: Set<String>] = [
+        "remote": ["url", "pushurl", "fetch", "tagopt", "prune", "lfsurl", "lfspushurl", "gh-resolved"],
+        "lfs": ["access", "locksverify"],
+    ]
+
+    static func isHarmless(key: String, value: String) -> Bool {
         let key = key.lowercased()
-        // What `git lfs install --local` writes.
-        if key.hasPrefix("filter.lfs."), value.hasPrefix("git-lfs "), !value.contains(where: { ";|&$`<>\n(".contains($0) }) {
-            return false
+        if harmless.contains(key) || ["branch.", "user.", "color."].contains(where: key.hasPrefix) { return true }
+        let parts = key.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 3, let last = parts.last else { return false }
+        if key.hasPrefix("filter.lfs."), parts.count == 3 {
+            // What `git lfs install --local` writes.
+            return last == "required"
+                || (["clean", "smudge", "process"].contains(last) && value.hasPrefix("git-lfs ")
+                    && !value.contains(where: { ";|&$`<>\n(\\".contains($0) }))
         }
-        if ["lfs.customtransfer.", "lfs.extension.", "alias."].contains(where: key.hasPrefix) { return true }
-        return programs.contains(String(key.split(separator: ".").last ?? ""))
+        return harmlessNamed[parts[0]]?.contains(last) == true
     }
 
     /// `git-lfs env`, up to the first line of each name.

@@ -86,12 +86,25 @@ extension Sandbox {
         #expect(box.exists("home/.npm/_cacache/data"))
     }
 
+    private func item(_ tool: Tool, size: Int64? = nil) -> ToolItem {
+        ToolItem(
+            tool: tool, program: "/x/" + tool.programName, arguments: tool.arguments, directory: "/h", folder: "/h/" + tool.rawValue,
+            folderSize: 9, size: size, removals: [], identity: FileIdentity(device: 1, inode: 1, changeTime: .distantPast))
+    }
+
+    @Test func theTotalOnlyCountsWhatIsKnown() {
+        let items = [item(.npm, size: 2_000_000), item(.pnpm), item(.uv)]
+        #expect(ToolText.total(items) == "até 2,0 MB" && ToolText.total([items[1]]) == "Sem estimativa")
+        #expect(ToolText.choice(items) == "Na escolha: 3 comandos. Quanto sai do pnpm e do uv, só depois de limpar.")
+        #expect(ToolText.choice([items[0]]) == "Na escolha: 1 comando. Você vê cada um antes de confirmar.")
+    }
+
+    @Test func doesNotSayThatThereIsNothingWhenSomethingWasLeftOut() {
+        #expect(ToolText.nothing(ToolScanResult()).hasPrefix("Nenhuma das ferramentas"))
+        #expect(ToolText.nothing(ToolScanResult(skipped: [Skipped(path: "/x", reason: "y")])).contains("Ignorados"))
+    }
+
     @Test func saysWhatDidNotRun() {
-        func item(_ tool: Tool) -> ToolItem {
-            ToolItem(
-                tool: tool, program: "/x/" + tool.programName, arguments: tool.arguments, directory: "/h", folder: "/h/" + tool.rawValue,
-                folderSize: 9, size: nil, removals: [], identity: FileIdentity(device: 1, inode: 1, changeTime: .distantPast))
-        }
         let review = ToolReview(items: [item(.npm), item(.pnpm), item(.uv)], refused: [Refusal(path: "/h/x", reason: "r")])
         let results = [
             ToolResult(item: review.items[0], outcome: .cleaned, freed: 5),

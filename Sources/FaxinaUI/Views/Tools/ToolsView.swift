@@ -96,7 +96,7 @@ enum ToolText {
             default: "Downloads antigos e \(item.oldVersions.count) versões antigas de programas"
             }
         case .npm: "Todo o cache. O npm baixa de novo quando precisar"
-        case .pnpm: "Só os pacotes que nenhum projeto usa"
+        case .pnpm: "Só os pacotes que nenhum projeto encontrado pelo pnpm usa"
         case .uv: "Só o que o uv não usa mais"
         case .gitLFS:
             item.removals.count == 1 ? "1 arquivo antigo" : "\(item.removals.count) arquivos antigos"
@@ -110,9 +110,22 @@ enum ToolText {
     /// Only of what is known beforehand.
     static func total(_ items: [ToolItem]) -> String {
         let known = items.compactMap(\.size)
-        if known.isEmpty { return items.isEmpty ? "Nada escolhido" : "Só dá para saber depois" }
-        let sum = CleanupText.upTo(known.reduce(0, +))
-        return known.count == items.count ? sum : sum + ", e mais um pouco"
+        if known.isEmpty { return items.isEmpty ? "Nada escolhido" : "Sem estimativa" }
+        return CleanupText.upTo(known.reduce(0, +))
+    }
+
+    static func choice(_ items: [ToolItem]) -> String {
+        let unknown = items.filter { $0.size == nil }.map(name)
+        return "Na escolha: \(commands(items.count))."
+            + (unknown.isEmpty
+                ? " Você vê cada um antes de confirmar."
+                : " Quanto sai do \(unknown.joined(separator: " e do ")), só depois de limpar.")
+    }
+
+    static func nothing(_ found: ToolScanResult) -> String {
+        found.skipped.isEmpty
+            ? "Nenhuma das ferramentas instaladas tem mais de 1 MB para liberar, e nenhum projeto tem arquivos antigos do Git LFS."
+            : "Parte ficou de fora da verificação. Veja o motivo em Ignorados."
     }
 
     static func commands(_ count: Int) -> String { count == 1 ? "1 comando" : "\(count) comandos" }
@@ -122,9 +135,12 @@ enum ToolText {
         switch item.tool {
         case .homebrew:
             item.oldVersions.isEmpty
-                ? nil : "Remove também as versões antigas. A versão em uso de cada programa fica."
+                ? nil
+                : "Remove também as versões antigas, que em geral não dá para instalar de novo. A versão em uso de cada "
+                    + "programa fica. Exceções definidas só no seu terminal não valem aqui."
         case .npm: "Depois disto, instalar um pacote usa a internet de novo."
-        case .pnpm: "Os projetos continuam funcionando. Não use o pnpm enquanto limpa."
+        case .pnpm: "Também saem os pacotes de projetos que mudaram de pasta ou estão em um disco desconectado; o pnpm baixa de "
+                + "novo ao instalar. Não use o pnpm enquanto limpa."
         case .uv: nil
         case .gitLFS:
             "Usa a internet: pergunta a \(DisplayText.printable(item.server ?? "")) se tem uma cópia de cada arquivo. "
@@ -141,8 +157,7 @@ private struct ToolsResultsView: View {
         if found.items.isEmpty {
             EmptyState(
                 art: .nothing, title: "Nada para limpar",
-                detail: "Nenhuma das ferramentas instaladas tem mais de 1 MB para liberar, "
-                    + "e nenhum projeto tem arquivos antigos do Git LFS."
+                detail: ToolText.nothing(found)
             ) {
                 HStack(spacing: 10) {
                     CleanupSkippedButton(skipped: found.skipped)
@@ -155,7 +170,7 @@ private struct ToolsResultsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         card(
-                            "Caches de ferramentas", "O que elas baixaram e podem baixar de novo.",
+                            "Caches de ferramentas", "O que elas baixaram e, no Homebrew, versões antigas de programas.",
                             found.items.filter { $0.tool != .gitLFS })
                         card(
                             "Git LFS", "Arquivos de versões antigas dos seus projetos, que o servidor também guarda. "
@@ -226,7 +241,7 @@ private struct ToolsResultsView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ToolText.total(chosen)).font(.system(size: 20, weight: .bold))
-                Text("Na escolha: \(ToolText.commands(chosen.count)). Você vê cada um antes de confirmar.")
+                Text(ToolText.choice(chosen))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -321,13 +336,13 @@ struct ToolsConfirmationView: View {
                     .foregroundStyle(Theme.amber)
             }
             if item.tool == .homebrew {
-                DisclosureGroup("Ver o que o Homebrew vai remover (\(item.removals.count))") {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(item.removals, id: \.self) {
-                            Text(DisplayText.path($0)).font(.system(size: 11, design: .monospaced))
-                        }
-                    }
-                    .padding(.top, 6)
+                let old = Set(item.oldVersions)
+                if !old.isEmpty {
+                    Text("Versões antigas (\(old.count))").font(.system(size: 12, weight: .semibold))
+                    paths(item.oldVersions)
+                }
+                DisclosureGroup("Ver downloads e outros arquivos (\(item.removals.count - old.count))") {
+                    paths(item.removals.filter { !old.contains($0) }).padding(.top, 6)
                 }
                 .font(.system(size: 12))
             }
@@ -335,6 +350,14 @@ struct ToolsConfirmationView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 14)
+    }
+
+    private func paths(_ paths: [String]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 4) {
+            ForEach(paths, id: \.self) {
+                Text(DisplayText.path($0)).font(.system(size: 11, design: .monospaced))
+            }
+        }
     }
 }
 

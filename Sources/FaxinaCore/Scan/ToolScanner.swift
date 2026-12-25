@@ -34,12 +34,25 @@ public enum Tool: String, Sendable, CaseIterable {
                 "HOMEBREW_NO_AUTOREMOVE": "1", "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
                 "HOMEBREW_NO_ENV_HINTS": "1", "HOMEBREW_NO_COLOR": "1", "HOMEBREW_NO_EMOJI": "1",
             ]
-        case .npm: ["NPM_CONFIG_LOGS_MAX": "0", "NPM_CONFIG_UPDATE_NOTIFIER": "false"]
-        case .pnpm: ["NPM_CONFIG_UPDATE_NOTIFIER": "false"]
+        // It deletes old logs whenever it runs, so it is sent to a folder that has none.
+        case .npm:
+            [
+                "NPM_CONFIG_LOGS_MAX": "0", "NPM_CONFIG_LOGS_DIR": Self.nowhere, "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+            ]
+        // Its command also empties another folder, that is not the one shown.
+        case .pnpm:
+            [
+                "NPM_CONFIG_CACHE_DIR": Self.nowhere, "npm_config_cache_dir": Self.nowhere,
+                "PNPM_CONFIG_CACHE_DIR": Self.nowhere, "pnpm_config_cache_dir": Self.nowhere,
+                "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+            ]
         case .uv: ["UV_OFFLINE": "1", "UV_NO_PROGRESS": "1"]
         case .gitLFS: LFSRepository.environment
         }
     }
+
+    /// Comes with macOS: always empty, and only the system may write there.
+    private static let nowhere = "/var/empty"
 }
 
 /// One command that may be run, and what it is about.
@@ -151,8 +164,20 @@ public struct ToolScanner: Sendable {
             try cache(tool, program, usual: [".npm"], question: ["config", "get", "cache"], inner: "_cacache", exact: true)
         case .pnpm: try cache(tool, program, usual: ["Library", "pnpm"], question: ["store", "path"])
         case .uv: try cache(tool, program, usual: [".cache", "uv"], question: ["cache", "dir"])
-        case .gitLFS: try LFSRepository(path: directory, program: program, runner: runner).item(check: check)
+        case .gitLFS:
+            try repository(program, directory)
         }
+    }
+
+    private func repository(_ program: String, _ directory: String) throws -> ToolItem? {
+        try refuseProtected(directory, "pasta protegida")
+        return try LFSRepository(path: directory, program: program, runner: runner).item(check: check)
+    }
+
+    /// Protected, inside something protected or with something protected in it.
+    private func refuseProtected(_ folder: String, _ message: String) throws {
+        let parts = SafetyFS.split(folder)
+        if exclusions.isProtected(downTo: parts) || exclusions.hasProtected(inside: parts) { throw ToolError(message) }
     }
 
     // MARK: - Caches in one folder
@@ -207,28 +232,36 @@ public struct ToolScanner: Sendable {
     private func homebrew(_ program: String) throws -> ToolItem? {
         let directory = SafetyFS.join(home)
         let tool = Tool.homebrew
-        let answer = try runner.run(
-            program, ["--prefix"], in: directory, limit: .question, extra: tool.environment)
-        let prefix = String(decoding: answer.stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
-        guard answer.status == 0, prefix.hasPrefix("/"), program.hasPrefix(prefix + "/") else {
+        func ask(_ question: String) throws -> String {
+            let answer = try runner.run(program, [question], in: directory, limit: .question, extra: tool.environment)
+            return answer.status == 0
+                ? String(decoding: answer.stdout, as: UTF8.self).trimmingCharacters(in: .newlines) : ""
+        }
+        let prefix = try ask("--prefix")
+        guard prefix.hasPrefix("/"), program.hasPrefix(prefix + "/") else {
             throw ToolError("o Homebrew não disse onde está instalado")
         }
+        let cache = directory + "/Library/Caches/Homebrew"
+        guard SafetyFS.canonical(SafetyFS.split(try ask("--cache"))) == SafetyFS.canonical(SafetyFS.split(cache)) else {
+            throw ToolError("o Homebrew guarda os downloads em outra pasta")
+        }
+        // It also removes small files that the simulation does not mention, anywhere here.
+        let places = [prefix, cache, directory + "/Library/Logs/Homebrew"]
+        for place in places { try refuseProtected(place, "o Homebrew limparia uma pasta protegida") }
+        if case .success = SafetyFS.lstat(cache) { try check(cache) }
         let simulated = try runner.run(
             program, tool.arguments + ["--dry-run"], in: directory, limit: .simulation, extra: tool.environment)
         guard simulated.status == 0 else {
             throw ToolError("a simulação do Homebrew falhou (código \(simulated.status))")
         }
-        let lines = try Self.removals(String(decoding: simulated.stdout, as: UTF8.self))
-        let places = [prefix, directory + "/Library/Caches/Homebrew", directory + "/Library/Logs/Homebrew"]
+        var lines = try Self.removals(String(decoding: simulated.stdout, as: UTF8.self), prefix: prefix)
         for line in lines {
             let parts = SafetyFS.split(line.path)
             guard !parts.contains(".."), places.contains(where: { line.path.hasPrefix($0 + "/") }) else {
                 throw ToolError("o Homebrew quer limpar fora das pastas dele: \(line.path)")
             }
-            if exclusions.isProtected(downTo: parts) || exclusions.hasProtected(inside: parts) {
-                throw ToolError("o Homebrew limparia uma pasta protegida: \(line.path)")
-            }
         }
+        lines += try Self.unreferencedDownloads(cache, without: Set(lines.map(\.path))).map { ($0, true) }
         let meter = RealSizeMeter()
         let size = lines.reduce(Int64(0)) { sum, line in
             guard line.whole else { return sum }
@@ -240,9 +273,29 @@ public struct ToolScanner: Sendable {
             folderSize: size, size: size, removals: lines.map(\.path).sorted(), identity: try Self.identity(prefix))
     }
 
+    /// Files in `downloads` that no link of the cache leads to, once `removed` is gone.
+    /// Homebrew deletes them all, and its simulation does not say so.
+    private static func unreferencedDownloads(_ cache: String, without removed: Set<String>) throws -> [String] {
+        let folder = cache + "/downloads"
+        guard case .success = SafetyFS.lstat(folder) else { return [] }
+        guard case .success(let downloads) = FileSystem.list(folder) else {
+            throw ToolError("não foi possível ler os downloads do Homebrew")
+        }
+        var inUse = Set<String>()
+        for place in ["", "/Cask", "/api/cask", "/api/formula", "/gh-actions-artifact"] {
+            guard case .success(let listing) = FileSystem.list(cache + place) else { continue }
+            for entry in listing.entries where entry.kind == .symbolicLink {
+                let link = cache + place + "/" + entry.name
+                if !removed.contains(link), let target = SafetyFS.realPath(link) { inUse.insert(target) }
+            }
+        }
+        return downloads.entries.map { folder + "/" + $0.name }
+            .filter { !removed.contains($0) && !inUse.contains(SafetyFS.realPath($0) ?? $0) }
+    }
+
     /// Reads `brew cleanup --dry-run`. Anything it would do that is not understood throws.
     /// `whole` is false when only part of the folder goes.
-    static func removals(_ output: String) throws -> [(path: String, whole: Bool)] {
+    static func removals(_ output: String, prefix: String) throws -> [(path: String, whole: Bool)] {
         var found: [(path: String, whole: Bool)] = []
         for line in output.split(separator: "\n").map(String.init) {
             guard line.contains("Would ") else { continue }
@@ -256,6 +309,12 @@ public struct ToolScanner: Sendable {
             } else if line.hasPrefix("Would prune "), let start = line.range(of: " from: ") {
                 path = String(line[start.upperBound...])
                 whole = false
+            } else if line.hasPrefix("Would remove Library/Homebrew/vendor/bundle/ruby/") {
+                // What an older Ruby of Homebrew left, as Git lists it. Homebrew itself is
+                // in the prefix or, on Intel, in a folder of it.
+                let relative = "/" + line.dropFirst(13)
+                path = [prefix, prefix + "/Homebrew"].map { $0 + relative }
+                    .first { if case .success = SafetyFS.lstat($0) { true } else { false } }
             }
             guard let path, path.hasPrefix("/") else {
                 throw ToolError("o Homebrew faria algo que a Faxina não reconhece: \(line)")

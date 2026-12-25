@@ -19,7 +19,8 @@ enum ProcessRunner {
     }
 
     /// Errors from launching the program are passed on as they are. At the deadline the
-    /// program is asked to end, and killed `grace` seconds later.
+    /// program and the ones it started are asked to end, and killed `grace` seconds later.
+    /// One that it leaves running after ending well is not waited for.
     static func run(
         executableURL: URL, arguments: [String], environment: [String: String],
         directory: URL? = nil, timeout: TimeInterval, grace: TimeInterval = 0
@@ -42,6 +43,9 @@ enum ProcessRunner {
         try process.run()
         try? output.fileHandleForWriting.close()
         try? errors.fileHandleForWriting.close()
+        // The programs it starts are in its group, when it has one of its own.
+        let pid = process.processIdentifier
+        let everyone = getpgid(pid) == pid ? -pid : pid
 
         // Both pipes are drained together so that neither can fill up and stall
         // the program.
@@ -55,22 +59,25 @@ enum ProcessRunner {
             let remaining = deadline.timeIntervalSinceNow
             if remaining <= 0 {
                 if grace > 0 {
-                    process.terminate()
+                    kill(everyone, SIGTERM)
                     let limit = Date().addingTimeInterval(grace)
                     while process.isRunning, Date() < limit { usleep(50_000) }
                 }
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                if process.isRunning || everyone < 0 { kill(everyone, SIGKILL) }
                 process.waitUntilExit()
                 throw Failure.timedOut
             }
+            // Looked at before: whatever it wrote is already there to be read.
+            let ended = !process.isRunning
             let ready = poll(&descriptors, nfds_t(descriptors.count), Int32(min(remaining * 1000, 1000)) + 1)
             if ready < 0 {
                 if errno == EINTR { continue }
                 let code = errno
-                kill(process.processIdentifier, SIGKILL)
+                kill(everyone, SIGKILL)
                 process.waitUntilExit()
                 throw Failure.unreadable(errno: code)
             }
+            if ready == 0, ended { break }
             for index in descriptors.indices where descriptors[index].revents != 0 {
                 let count = read(descriptors[index].fd, &chunk, chunk.count)
                 if count > 0 {
