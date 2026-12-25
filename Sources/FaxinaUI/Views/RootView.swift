@@ -30,6 +30,7 @@ public struct RootView: View {
         switch state.section {
         case .home: HomeView(state: state)
         case .projects: CleanupView(state: state)
+        case .tools: ToolsView(state: state)
         case .junk: JunkView(state: state)
         case .trash: TrashView(state: state)
         case .downloads: DownloadsView(state: state)

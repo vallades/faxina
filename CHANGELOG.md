@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Caches e Git LFS**: limpa os caches do Homebrew, npm, pnpm e uv e os arquivos antigos do Git LFS pelo comando de cada ferramenta. Mostra o comando exato antes, não marca nada sozinha e só apaga arquivos do Git LFS depois que o servidor confirma ter uma cópia.
 - **Lixo e caches** também encontra logs, relatórios de falhas e instaladores (`.dmg` e `.pkg`) com mais de 30 dias. Vêm desmarcados e só vão para a Lixeira.
 - Tela **Lixo e caches**: encontra os caches de navegadores e de apps instalados. O cache de navegador que a Faxina conhece é apagado de vez, porque o navegador cria de novo; os outros vêm desmarcados e vão para a Lixeira. Se o app estiver aberto, o cache fica como está, e um botão pede para ele fechar.
 - Tela **Início**: espaço livre, o que ocupa o disco por categoria e atalhos para cada busca. O app passa a abrir nela.

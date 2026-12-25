@@ -364,6 +364,7 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
         reader.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
         reader.arguments = ["-f", path]
         reader.standardOutput = FileHandle.nullDevice
+        reader.standardError = FileHandle.nullDevice
         defer { if reader.isRunning { reader.terminate() } }
         let process = reader
         let trasher = box.trasher(didCompare: {

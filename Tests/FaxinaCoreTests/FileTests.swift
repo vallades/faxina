@@ -250,6 +250,7 @@ import Testing
         reader.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
         reader.arguments = ["-f", path]
         reader.standardOutput = FileHandle.nullDevice
+        reader.standardError = FileHandle.nullDevice
         try reader.run()
         defer { reader.terminate() }
 

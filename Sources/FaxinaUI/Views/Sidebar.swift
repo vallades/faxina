@@ -16,7 +16,10 @@ struct Sidebar: View {
         (nil, [Entry(title: "Início", icon: "house", section: .home)]),
         (
             "Desenvolvimento",
-            [Entry(title: "Projetos parados", icon: "hammer", section: .projects)]
+            [
+                Entry(title: "Projetos parados", icon: "hammer", section: .projects),
+                Entry(title: "Caches e Git LFS", icon: "terminal", section: .tools),
+            ]
         ),
         (
             "Limpeza",

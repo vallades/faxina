@@ -112,6 +112,34 @@ O APFS compartilha blocos entre clones, e somar arquivos conta em dobro. O medid
 - Nada vem marcado, porque nada disso se cria de novo.
 - Cada arquivo é conferido de novo antes de ser movido. Como os logs podem ser centenas, a lista de arquivos abertos vale por até 2 segundos entre um log e outro; nos outros arquivos ela é pedida toda vez.
 
+## Caches de ferramentas e Git LFS
+
+A Faxina não apaga nada aqui: quem apaga é o comando de cada ferramenta. `ToolScanner` pergunta e simula; `ToolCleaner` executa o que foi confirmado.
+
+| Ferramenta | Comando | O que sai |
+|---|---|---|
+| Homebrew | `brew cleanup` | downloads e versões antigas; a versão em uso fica |
+| npm | `npm cache clean --force` | todo o cache |
+| pnpm | `pnpm store prune` | pacotes que nenhum projeto usa |
+| uv | `uv cache prune` | o que o uv não usa mais |
+| Git LFS | `git-lfs prune --verify-remote --verify-unreachable --when-unverified=halt` | versões antigas que o servidor também guarda |
+
+- **A lista de comandos é fixa no código.** Sem shell, com caminho absoluto, tempo limite e um ambiente montado do zero: o que está configurado no terminal da pessoa não vale.
+- **O programa precisa ser confiável:** estar numa das pastas onde os instaladores o colocam, e nem ele, nem os links até ele, nem as pastas no caminho podem ser alterados por outra pessoa do Mac que não seja administradora. As listas de acesso (ACL) contam, e o `node` e o `git` da mesma pasta também são conferidos.
+- **Antes de executar** tudo é perguntado e simulado de novo. O comando não roda se a pasta for outra, se a simulação listar algo que não foi confirmado, se houver pasta protegida ou link no caminho, ou se algum processo tiver arquivo aberto ali.
+- **Homebrew:** roda com `HOMEBREW_NO_AUTOREMOVE`, porque o `cleanup` também desinstala programas que nenhum outro usa. Uma linha da simulação que a Faxina não entende deixa o Homebrew de fora.
+- **O que a simulação do Homebrew não conta:** ele também apaga os downloads para os quais nenhum link do cache aponta, então a Faxina procura esses arquivos e os mostra. Some ainda com arquivos pequenos que recria (banco de dados do cache, travas, `.DS_Store`). Por isso qualquer pasta protegida dentro do Homebrew, do cache ou dos logs dele deixa tudo de fora.
+- **npm e pnpm apagam mais do que o cache mostrado:** o npm apaga os próprios logs e o pnpm, os metadados em `~/Library/Caches/pnpm`. Os dois comandos rodam com essas pastas apontadas para `/var/empty`, que é vazia e só o sistema altera.
+- **Configurações só do terminal não valem:** um `HOMEBREW_NO_CLEANUP_FORMULAE` no `.zshrc` é ignorado, e a tela avisa. As do arquivo `brew.env` continuam valendo.
+- **npm e pnpm** criam a própria pasta só de serem perguntados sobre ela, então só são perguntados quando ela já existe.
+- **pnpm e uv** não têm simulação: a tela mostra o tamanho da pasta e avisa que só parte sai.
+- **Rede:** só a limpeza do Git LFS usa, e a confirmação diz qual servidor será consultado. Nos outros comandos, qualquer tentativa de baixar algo é desviada para um endereço que não responde.
+- **Git LFS:** procura só nas pastas de projetos. Ficam de fora os repositórios que dividem o armazenamento com outros, os que não têm servidor HTTP ou SSH e os que mudam a conferência. Com uma pasta no lugar do servidor, o Git LFS responde que conferiu sem ter conferido, e apagaria a única cópia.
+- **A lista precisa estar completa:** fora de um terminal, o Git LFS mostra só um dos arquivos que vai apagar. A Faxina pede a lista inteira e compara com a quantidade que ele anuncia; se não bater, o repositório fica de fora.
+- **Um repositório pode vir de qualquer lugar**, e a configuração dele pode mandar o Git executar um programa ou usar outro servidor. Só entram os repositórios em que toda a configuração local está numa lista de itens conhecidos. O filtro do Git LFS, que o Git chamaria até na simulação, é desligado enquanto a Faxina pergunta e limpa. Os que têm submódulos ou outras cópias de trabalho (`git worktree`) ficam de fora, porque a simulação entra nelas e cada uma tem configuração própria.
+- **O que a busca muda num repositório:** nenhum arquivo. O Git LFS cria e apaga um arquivo temporário na própria pasta `.git/lfs/tmp`. Se já houver restos ali, ele os apagaria só de simular, então o repositório fica de fora.
+- Cada comando entra no histórico antes de rodar, com o espaço medido antes e depois. O que ele apaga não passa pela Lixeira.
+
 ## O que o macOS permite (sem administrador)
 
 | Dado | Como | Observação |
