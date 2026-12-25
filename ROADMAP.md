@@ -10,7 +10,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 |---|---|---|---|---|---|
 | 0 | Base | scan somente leitura e projeto aberto | M | — | ✅ |
 | 1 | Apagar com segurança | `faxina apply` | M | 0 | ✅ |
-| 2 | App e fluxo de limpeza | app com interface | G | 1 | |
+| 2 | App e fluxo de limpeza | app com interface | G | 1 | ✅ |
 | 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | |
 | 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
 | 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | |
@@ -44,7 +44,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
 **Pronto quando:** os testes passam e uma limpeza real pequena foi conferida à mão.
 
-## 2. App e fluxo de limpeza
+## 2. App e fluxo de limpeza ✅
 
 - [x] App em SwiftUI usando o mesmo `FaxinaCore`, empacotado e assinado (localmente, sem notarização)
 - [x] Tema, barra lateral e ícones a partir do protótipo, com identidade visual própria
