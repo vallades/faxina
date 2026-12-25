@@ -63,8 +63,9 @@ struct ToolRunner: Sendable {
                     followed += 1
                     guard followed <= 32, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: current)
                     else { return current }
-                    let base = target.hasPrefix("/") ? [] : Array(walked.dropLast())
-                    pending.append(base + SafetyFS.split(target) + components.dropFirst(index + 1))
+                    let base: [String] = target.hasPrefix("/") ? [] : Array(walked.dropLast())
+                    let rest = Array(components.dropFirst(index + 1))
+                    pending.append(base + SafetyFS.split(target) + rest)
                     break
                 }
                 if info.st_mode & S_IWOTH != 0 || (info.st_mode & S_IWGRP != 0 && !administrators.contains(info.st_gid))
