@@ -26,7 +26,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | Pasta | Responsabilidade | Situação |
 |---|---|---|
 | `Model/` | regra, item candidato, plano | pronto |
-| `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento e arquivos grandes |
+| `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento, arquivos pessoais e mapa do disco |
 | `Measure/` | tamanho real no APFS | pronto |
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
@@ -76,6 +76,17 @@ Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, 
 - "Sem abrir há" vem do Spotlight. Sem esse dado, ou se o arquivo foi alterado depois, a tela diz "alterado há".
 
 A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso. A tela Lixeiras (`TrashScanner`) só mede a da pasta pessoal e as dos discos externos: quem esvazia é a pessoa, no Finder. Sem o Acesso Total ao Disco, o macOS não deixa medir, e a tela avisa.
+
+## Mapa do disco
+
+O `DiskScanner` mede a pasta pessoal e `/Applications`, só quando a pessoa pede. Ele só lê, e nada do que encontra é oferecido para remoção: o mapa não tem esse caminho.
+
+- Lê nomes e tamanhos, não o conteúdo. Não segue links, não entra em outro volume e não baixa o que só está no iCloud.
+- Pasta protegida não é lida e aparece assim no mapa.
+- Sem o Acesso Total ao Disco, nem tenta abrir `~/Library` e as bibliotecas de fotos, música e TV: o macOS faria um pedido para cada tipo de dado. Para saber se tem o acesso, tenta abrir a Lixeira, o que não gera pedido.
+- Cada espaço dividido entre arquivos conta uma vez, na primeira pasta em que aparece.
+- **macOS e não medido** é o que está em uso no disco menos o que foi medido: sistema, outros usuários, snapshots e o que não deu para ler.
+- Categorias: repositórios Git e as pastas de projetos dos Ajustes são **Projetos**; `~/Library`, pastas ocultas e o que não tem categoria são **Caches e outros**; o resto é decidido pelo tipo do arquivo ou do pacote.
 
 ## Tamanho real
 

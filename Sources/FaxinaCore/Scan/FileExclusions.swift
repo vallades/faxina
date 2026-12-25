@@ -9,6 +9,8 @@ struct FileExclusions: Sendable {
     let home: [String]
     private let protectedIDs: Set<SafetyFS.ID>
     private let protectedForms: [[String]]
+    /// Last component of each form.
+    private let protectedNames: Set<String>
 
     init(protectedPaths: [String], home: URL) {
         self.home = SafetyFS.canonical(SafetyFS.split(home.path))
@@ -22,6 +24,7 @@ struct FileExclusions: Sendable {
         }
         protectedIDs = ids
         protectedForms = forms
+        protectedNames = Set(forms.compactMap(\.last))
     }
 
     static let dependencyFolders: Set<String> = [
@@ -44,6 +47,22 @@ struct FileExclusions: Sendable {
         if let id, protectedIDs.contains(id) { return true }
         let folded = SafetyFS.folded(components)
         return protectedForms.contains { folded.starts(with: $0) }
+    }
+
+    /// The same for a folder whose parent is known not to be protected, without
+    /// comparing the whole path of each one.
+    func isProtected(name: String, id: SafetyFS.ID, _ components: () -> [String]) -> Bool {
+        if protectedIDs.contains(id) { return true }
+        guard !protectedNames.isEmpty, protectedNames.contains(SafetyFS.folded([name])[0]) else { return false }
+        return isProtected(components(), id: nil)
+    }
+
+    /// Also when what is protected is a folder above it, whatever the spelling.
+    func isProtected(downTo components: [String]) -> Bool {
+        (0...components.count).contains { count in
+            let folder = Array(components.prefix(count))
+            return isProtected(folder, id: try? SafetyFS.lstat(SafetyFS.join(folder)).get().id)
+        }
     }
 
     /// Why nothing inside `components` may be listed, or `nil`. Judges this folder

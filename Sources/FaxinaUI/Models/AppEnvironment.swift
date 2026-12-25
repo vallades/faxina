@@ -13,6 +13,10 @@ public struct AppEnvironment: Sendable {
     public var home: URL
     /// The external disks.
     public var volumes: @Sendable () -> [URL]
+    /// Measured along with the home folder.
+    public var applications: URL
+    /// Of the disk of the home folder.
+    public var space: @Sendable () -> DiskSpace?
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -24,6 +28,8 @@ public struct AppEnvironment: Sendable {
         trash: @escaping Remover.Trash,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         volumes: @escaping @Sendable () -> [URL] = { TrashScanner.mountedVolumes() },
+        applications: URL = URL(fileURLWithPath: "/Applications", isDirectory: true),
+        space: (@Sendable () -> DiskSpace?)? = nil,
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -34,6 +40,8 @@ public struct AppEnvironment: Sendable {
         self.trash = trash
         self.home = home
         self.volumes = volumes
+        self.applications = applications
+        self.space = space ?? { DiskSpace.read(at: home) }
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }
