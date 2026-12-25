@@ -58,6 +58,8 @@ public class FileMoveModel {
 
     // MARK: - What each screen provides
 
+    /// The configuration with the folders this screen looks in.
+    func scope(_ config: Config) -> Config { config }
     var hasResults: Bool { false }
     /// Also forgets the choice.
     func forgetResults() {}
@@ -81,7 +83,7 @@ public class FileMoveModel {
         forgetResults()
         goneWhileLooking = []
         do {
-            let config = try environment.scanConfig()
+            let config = scope(try environment.scanConfig())
             let home = environment.home
             try ConfigStore.validateFileRoots(config.fileRoots ?? [], home: home)
             let report = reporter(run)
@@ -111,7 +113,7 @@ public class FileMoveModel {
         }
         let run = start(.checking)
         do {
-            let config = try environment.applyConfig()
+            let config = scope(try environment.applyConfig())
             try ConfigStore.validateFileRoots(config.fileRoots ?? [], home: environment.home)
             let trasher = FileTrasher(
                 config: config, history: environment.history, trash: environment.trash, home: environment.home)
@@ -137,7 +139,7 @@ public class FileMoveModel {
         }
         // A folder protected while the question was on screen must count.
         do {
-            guard try environment.applyConfig() == trasher.config else {
+            guard scope(try environment.applyConfig()) == trasher.config else {
                 cancel()
                 errorMessage = "A configuração mudou desde a conferência. Nada foi movido: confira de novo."
                 return

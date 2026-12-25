@@ -65,6 +65,7 @@ Depois da confirmação, todos os itens são refeitos, e só se age no que conti
 Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, `FileScanner` e `FileTrasher`, que **só sabe mover para a Lixeira**. Nada vem marcado.
 
 - Só procura nas pastas de `fileRoots`, vazias por padrão, dentro da pasta pessoal ou num disco externo. Discos de rede ficam de fora: o mesmo arquivo pode aparecer duas vezes, e pode não haver Lixeira.
+- A tela Downloads usa o mesmo caminho, só com `~/Downloads`, e só lê a pasta quando a pessoa pede. Essa pasta não entra em `fileRoots`.
 - Não lê pastas protegidas, `~/Library`, pastas ocultas, pacotes (biblioteca do Fotos, apps, projetos de vídeo), repositórios Git nem pastas de dependências. Ignora o que só está no iCloud, para não baixar nada.
 - Logo antes de mover cada arquivo, confere de novo: pastas permitidas e protegidas, nenhum link no caminho, mesmo arquivo, tamanho e data da varredura, e nenhum processo com ele aberto. O arquivo é conferido mais uma vez depois de gravar o histórico. A Lixeira do sistema só aceita um caminho, então resta um intervalo mínimo em que outro programa pode trocá-lo; se isso acontecer, o resultado avisa.
 - Duplicados (`DuplicateFinder`): mesmo tamanho, depois o começo e o fim, depois o conteúdo inteiro. Arquivo que não dá para ler, muda durante a leitura ou guarda conteúdo fora dos dados (resource fork) fica de fora.
@@ -74,7 +75,7 @@ Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, 
 - Clones e hard links da cópia que fica não são movidos: já dividem o mesmo espaço.
 - "Sem abrir há" vem do Spotlight. Sem esse dado, ou se o arquivo foi alterado depois, a tela diz "alterado há".
 
-A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso.
+A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso. A tela Lixeiras (`TrashScanner`) só mede a da pasta pessoal e as dos discos externos: quem esvazia é a pessoa, no Finder. Sem o Acesso Total ao Disco, o macOS não deixa medir, e a tela avisa.
 
 ## Tamanho real
 

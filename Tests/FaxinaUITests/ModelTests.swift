@@ -88,7 +88,7 @@ struct Sandbox: Sendable {
                 let destination = trash.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.moveItem(at: item, to: destination)
                 return destination
-            }, home: url("home"),
+            }, home: url("home"), volumes: { [] },
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }

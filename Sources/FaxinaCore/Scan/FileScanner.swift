@@ -90,6 +90,16 @@ public struct FileScanResult: Sendable, Equatable {
     public var refusedRoots: [Refusal]
 }
 
+extension Config {
+    /// The same configuration, with personal files looked for only in `folder`.
+    public func lookingForFiles(in folder: URL) -> Config {
+        var config = self
+        // The physical path: a link in it would be refused at the moment of moving.
+        config.fileRoots = [SafetyFS.join(SafetyFS.canonical(SafetyFS.split(folder.path)))]
+        return config
+    }
+}
+
 /// Looks for large files. Read only: this type cannot remove anything.
 public struct FileScanner: Sendable {
     public let config: Config

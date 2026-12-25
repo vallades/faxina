@@ -12,7 +12,7 @@ struct FileResultsView: View {
         let files = model.visibleFiles()
         VStack(alignment: .leading, spacing: 12) {
             ScreenHeader(
-                title: "Arquivos grandes",
+                title: model.place == .downloads ? "Downloads" : "Arquivos grandes",
                 subtitle: "\(FileText.files(files.count)), \(FileText.total(files)). São seus, então nada vem marcado.")
             kinds
             filters
@@ -20,7 +20,9 @@ struct FileResultsView: View {
             if files.isEmpty {
                 EmptyState(
                     art: .nothing, title: "Nada com estes filtros",
-                    detail: "Mude os filtros ou escolha outras pastas nos Ajustes."
+                    detail: model.place == .downloads
+                        ? "Mude os filtros para ver outros arquivos."
+                        : "Mude os filtros ou escolha outras pastas nos Ajustes."
                 ) {}
             } else {
                 list(files)
@@ -59,10 +61,7 @@ struct FileResultsView: View {
     private var filters: some View {
         HStack(spacing: 10) {
             Picker("Tamanho", selection: $model.minimumSize) {
-                Text("Mais de 50 MB").tag(LargeFilesModel.MinimumSize.fifty)
-                Text("Mais de 100 MB").tag(LargeFilesModel.MinimumSize.hundred)
-                Text("Mais de 500 MB").tag(LargeFilesModel.MinimumSize.fiveHundred)
-                Text("Mais de 1 GB").tag(LargeFilesModel.MinimumSize.thousand)
+                ForEach(model.sizes, id: \.self) { Text($0.title).tag($0) }
             }
             Picker("Data", selection: $model.age) {
                 Text("Qualquer data").tag(LargeFilesModel.Age.any)
@@ -128,6 +127,19 @@ struct FileResultsView: View {
             .disabled(chosen.isEmpty)
         }
         .card(padding: 14)
+    }
+}
+
+extension LargeFilesModel.MinimumSize {
+    fileprivate var title: String {
+        switch self {
+        case .one: "Mais de 1 MB"
+        case .ten: "Mais de 10 MB"
+        case .fifty: "Mais de 50 MB"
+        case .hundred: "Mais de 100 MB"
+        case .fiveHundred: "Mais de 500 MB"
+        case .thousand: "Mais de 1 GB"
+        }
     }
 }
 
