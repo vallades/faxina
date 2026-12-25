@@ -2,12 +2,13 @@ import FaxinaCore
 import SwiftUI
 
 /// The question before any file moves. It shows `review` and nothing else: what
-/// is listed here is what `LargeFilesModel.confirm` moves.
+/// is listed here is what `FileMoveModel.confirm` moves.
 ///
 /// "Mover" has no keyboard shortcut on purpose, and Return is swallowed.
 struct FileConfirmationView: View {
-    let model: LargeFilesModel
+    let model: FileMoveModel
     let review: FileReview
+    let tone: Tone
     @FocusState private var cancelFocused: Bool
 
     var body: some View {
@@ -21,12 +22,12 @@ struct FileConfirmationView: View {
             if review.items.isEmpty {
                 Spacer(minLength: 0)
             } else {
-                rows(review.items.map { ($0.path, "até " + DisplayText.size($0.size)) })
+                rows(review.items.map { ($0.path, "até " + DisplayText.size($0.size), review.keepers[$0.path]?.path) })
                     .frame(maxHeight: .infinity)
             }
             if !review.refused.isEmpty {
                 Text("Ficam como estão (\(review.refused.count))").font(.system(size: 13, weight: .bold))
-                rows(review.refused.map { ($0.path, $0.reason) }).frame(maxHeight: 150)
+                rows(review.refused.map { ($0.path, $0.reason, nil) }).frame(maxHeight: 150)
             }
             if !review.items.isEmpty {
                 Text(
@@ -52,19 +53,24 @@ struct FileConfirmationView: View {
         .padding(28)
         .frame(width: 720, height: 540)
         .foregroundStyle(Theme.text)
-        .background(Color(red: 0.24, green: 0.14, blue: 0.10))
+        .background(tone.sheet)
         .preferredColorScheme(.dark)
         .defaultFocus($cancelFocused, true)
         .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")]) { _ in .handled }
     }
 
-    /// The whole path, wrapped and never cut.
-    private func rows(_ items: [(path: String, note: String)]) -> some View {
+    /// The whole path, wrapped and never cut. `keeper` is the copy that stays.
+    private func rows(_ items: [(path: String, note: String, keeper: String?)]) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(items, id: \.path) { item in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(DisplayText.path(item.path))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(DisplayText.path(item.path))
+                            if let keeper = item.keeper {
+                                Text("Fica: " + DisplayText.path(keeper)).foregroundStyle(Theme.secondaryText)
+                            }
+                        }
                             .font(.system(size: 11, design: .monospaced))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(DisplayText.printable(item.note))

@@ -5,6 +5,7 @@ import SwiftUI
 /// What really happened to each file.
 struct FileDoneView: View {
     let state: AppState
+    let model: FileMoveModel
     let review: FileReview
     let results: [FileResult]
     let stoppedEarly: Bool
@@ -31,7 +32,7 @@ struct FileDoneView: View {
             case .failed(let reason): (result.file.path, "Não foi movido: " + reason)
             case .partial(let reason): (result.file.path, "Confira: " + reason)
             }
-        } + LargeFilesModel.kept(review, results)
+        } + FileMoveModel.kept(review, results)
     }
 
     var body: some View {
@@ -68,7 +69,7 @@ struct FileDoneView: View {
                         URL.homeDirectory.appending(path: ".Trash", directoryHint: .isDirectory))
                 }
                 Button("Ver histórico") { state.section = .history }
-                Button("Voltar à lista") { state.files.backToResults() }
+                Button("Voltar à lista") { model.backToResults() }
             }
             .buttonStyle(CapsuleButtonStyle())
         }

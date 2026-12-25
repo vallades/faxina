@@ -46,9 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard state.isActing else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = state.files.isMoving ? "Ainda há arquivos sendo movidos." : "A limpeza ainda está rodando."
+        alert.messageText = state.isMovingFiles ? "Ainda há arquivos sendo movidos." : "A limpeza ainda está rodando."
         alert.informativeText =
-            state.files.isMoving
+            state.isMovingFiles
             ? "Se sair agora, os que faltam ficam onde estão."
             : "Sair agora pode deixar uma pasta removida pela metade."
         alert.addButton(withTitle: "Continuar")

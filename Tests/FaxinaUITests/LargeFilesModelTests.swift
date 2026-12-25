@@ -113,7 +113,7 @@ import Testing
             return
         }
         #expect(results.isEmpty)
-        #expect(LargeFilesModel.kept(review, results).count == 2)
+        #expect(FileMoveModel.kept(review, results).count == 2)
         #expect(model.errorMessage != nil)
         #expect(box.exists("home/Docs/a.mov") && box.exists("home/Docs/b.zip"))
     }
@@ -144,7 +144,7 @@ import Testing
             return
         }
         #expect(results.count == 1)
-        #expect(LargeFilesModel.kept(review, results).count == 1)
+        #expect(FileMoveModel.kept(review, results).count == 1)
         #expect(model.result?.files.count == 1)
     }
 

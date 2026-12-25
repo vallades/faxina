@@ -12,36 +12,58 @@ enum Theme {
     static let cardStroke = Color.white.opacity(0.14)
 }
 
-/// The backdrop of every screen: purple, or amber for the personal files.
+/// The colors behind a screen, from top to bottom.
+struct Tone {
+    var gradient: [Color]
+    /// Upper right and lower left.
+    var glows: [Color]
+    /// Behind the questions asked over the screen.
+    var sheet: Color
+
+    static let purple = Tone(
+        gradient: [
+            Color(red: 0.23, green: 0.10, blue: 0.54), Color(red: 0.14, green: 0.06, blue: 0.33),
+            Color(red: 0.08, green: 0.04, blue: 0.20),
+        ],
+        glows: [Color(red: 0.44, green: 0.18, blue: 0.86), Color(red: 0.55, green: 0.11, blue: 0.55)],
+        sheet: Color(red: 0.17, green: 0.12, blue: 0.33))
+    static let amber = Tone(
+        gradient: [
+            Color(red: 0.33, green: 0.18, blue: 0.05), Color(red: 0.20, green: 0.11, blue: 0.05),
+            Color(red: 0.11, green: 0.07, blue: 0.04),
+        ],
+        glows: [Color(red: 0.66, green: 0.40, blue: 0.05), Color(red: 0.55, green: 0.15, blue: 0.13)],
+        sheet: Color(red: 0.24, green: 0.14, blue: 0.10))
+    static let pink = Tone(
+        gradient: [
+            Color(red: 0.36, green: 0.05, blue: 0.28), Color(red: 0.20, green: 0.04, blue: 0.20),
+            Color(red: 0.12, green: 0.03, blue: 0.14),
+        ],
+        glows: [Color(red: 0.74, green: 0.10, blue: 0.48), Color(red: 0.36, green: 0.12, blue: 0.70)],
+        sheet: Color(red: 0.24, green: 0.08, blue: 0.22))
+}
+
+extension Screen {
+    var tone: Tone {
+        switch self {
+        case .largeFiles: .amber
+        case .duplicates: .pink
+        case .projects, .history, .settings: .purple
+        }
+    }
+}
+
 struct Backdrop: View {
-    var warm = false
+    var tone = Tone.purple
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: warm
-                    ? [
-                        Color(red: 0.33, green: 0.18, blue: 0.05),
-                        Color(red: 0.20, green: 0.11, blue: 0.05),
-                        Color(red: 0.11, green: 0.07, blue: 0.04),
-                    ]
-                    : [
-                        Color(red: 0.23, green: 0.10, blue: 0.54),
-                        Color(red: 0.14, green: 0.06, blue: 0.33),
-                        Color(red: 0.08, green: 0.04, blue: 0.20),
-                    ],
-                startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: tone.gradient, startPoint: .top, endPoint: .bottom)
             RadialGradient(
-                colors: [
-                    (warm ? Color(red: 0.66, green: 0.40, blue: 0.05) : Color(red: 0.44, green: 0.18, blue: 0.86))
-                        .opacity(0.75), .clear,
-                ],
+                colors: [tone.glows[0].opacity(0.75), .clear],
                 center: .init(x: 0.82, y: 0.02), startRadius: 0, endRadius: 460)
             RadialGradient(
-                colors: [
-                    (warm ? Color(red: 0.55, green: 0.15, blue: 0.13) : Color(red: 0.55, green: 0.11, blue: 0.55))
-                        .opacity(0.75), .clear,
-                ],
+                colors: [tone.glows[1].opacity(0.75), .clear],
                 center: .init(x: 0.08, y: 1.0), startRadius: 0, endRadius: 440)
         }
         .ignoresSafeArea()

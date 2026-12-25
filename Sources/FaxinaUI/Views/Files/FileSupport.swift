@@ -63,7 +63,77 @@ enum FileText {
         return "há menos de um dia"
     }
 
+    /// Blocks shared among the files count once.
     static func total(_ files: [FoundFile]) -> String {
-        "até " + DisplayText.size(files.reduce(0) { $0 + $1.size })
+        "até " + DisplayText.size(FoundFile.space(of: files))
+    }
+}
+
+extension FileKind {
+    /// Name of a group of files.
+    var plural: String {
+        switch self {
+        case .video: "Vídeos"
+        case .image: "Imagens"
+        case .audio: "Áudios"
+        case .archive: "Compactados"
+        case .installer: "Instaladores"
+        case .document: "Documentos"
+        case .other: "Outros"
+        }
+    }
+}
+
+struct KindIcon: View {
+    let kind: FileKind
+    var side: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: kind.icon)
+            .font(.system(size: side * 0.45))
+            .foregroundStyle(Theme.ink)
+            .frame(width: side, height: side)
+            .background(kind.tint, in: RoundedRectangle(cornerRadius: side * 0.27))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A small symbol that acts on one row.
+struct RowButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// What the scan read, and what it could not.
+struct ScanNotes: View {
+    let summary: String
+    let refusedRoots: [Refusal]
+    let unreadable: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(summary)
+            ForEach(refusedRoots, id: \.path) { root in
+                Text("Não verificada: \(DisplayText.path(root.path)) (\(DisplayText.printable(root.reason))).")
+                    .foregroundStyle(Theme.amber)
+            }
+            if !unreadable.isEmpty {
+                Text("Pastas que o macOS não deixou ler: \(unreadable.count).")
+                    .foregroundStyle(Theme.amber)
+                    .help(unreadable.prefix(20).map(DisplayText.path).joined(separator: "\n"))
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.secondaryText)
     }
 }

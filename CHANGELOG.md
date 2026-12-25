@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Duplicados**: encontra arquivos com o mesmo conteúdo, ou as cópias de um arquivo que você escolher. Você diz qual fica em cada grupo; clones que não liberam espaço ficam onde estão. Uma cópia só vai para a Lixeira depois de comparada, byte a byte, com a que fica.
 - Tela **Arquivos grandes**: procura nas pastas que você escolher, filtra por tipo, tamanho e data, e move para a Lixeira só o que você marcar e confirmar. Nada vem marcado e nada é apagado de vez.
 - App para macOS com o fluxo de limpeza: primeira execução, revisão por tipo, ignorados, confirmação, resultado, histórico e ajustes. Monta com `scripts/build-app.sh` (Apple Silicon e Intel).
 - O app e o `faxina apply` recusam continuar se a configuração mudar depois da conferência, e o app não muda os ajustes durante uma limpeza.
@@ -21,6 +22,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Licença MIT, documentação, protótipo das telas, CI e modelos de contribuição.
 
 ### Alterado
+- O total de arquivos grandes conta uma vez só o espaço que as cópias dividem.
 - Quando o Spotlight está lendo uma pasta ou um arquivo, a recusa pede para esperar, em vez de fechar o programa.
 - Não há mais pasta raiz padrão: o primeiro `scan` pergunta qual analisar, ou use `--root`.
 
