@@ -86,6 +86,9 @@ private struct DuplicateResultsView: View {
         if let file = model.checkedFile { return "Cópias de \(DisplayText.path(file))" }
         let freed = groups.reduce(0) { $0 + model.freed($1) }
         let count = groups.count == 1 ? "1 grupo" : "\(groups.count) grupos"
+        if groups.allSatisfy(\.isAlreadyShared) {
+            return "\(count) de cópias que já dividem o espaço. Removê-las não libera nada."
+        }
         return "\(count), até \(DisplayText.size(freed)) em cópias. Escolha qual fica em cada um."
     }
 
