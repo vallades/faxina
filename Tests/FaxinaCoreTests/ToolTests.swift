@@ -556,7 +556,7 @@ private final class LFSServer {
 
     init(folder: String) throws {
         let script = """
-            import http.server, json, os, sys
+            import http.server, json, os, socketserver, sys
             root = sys.argv[1]
             class Handler(http.server.BaseHTTPRequestHandler):
                 def log_message(self, *a): pass
@@ -578,14 +578,17 @@ private final class LFSServer {
                     ask, out = json.loads(data), []
                     for o in ask["objects"]:
                         item = {"oid": o["oid"], "size": o["size"]}
-                        link = {"href": "http://127.0.0.1:%d/%s" % (self.server.server_port, o["oid"])}
+                        link = {"href": "http://127.0.0.1:%d/%s" % (self.server.server_address[1], o["oid"])}
                         if ask["operation"] == "upload": item["actions"] = {"upload": link}
                         elif os.path.exists(os.path.join(root, o["oid"])): item["actions"] = {"download": link}
                         else: item["error"] = {"code": 404, "message": "missing"}
                         out.append(item)
                     self.reply(200, json.dumps({"transfer": "basic", "objects": out}).encode())
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            print(server.server_port, flush=True)
+            # Not HTTPServer: it asks the DNS for the name of this Mac before starting.
+            class Server(socketserver.ThreadingTCPServer):
+                daemon_threads = True
+            server = Server(("127.0.0.1", 0), Handler)
+            print(server.server_address[1], flush=True)
             server.serve_forever()
             """
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
@@ -593,8 +596,15 @@ private final class LFSServer {
         let output = Pipe()
         process.standardOutput = output
         try process.run()
-        let port = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-        url = "http://127.0.0.1:" + port.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A server that never answers must fail the test, not hold it forever.
+        var ready = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        let answered = poll(&ready, 1, 60_000) == 1
+        let text = answered ? String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) : ""
+        guard let port = UInt16(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            process.terminate()
+            throw ToolError("the server of the test did not start: \(text)")
+        }
+        url = "http://127.0.0.1:\(port)"
     }
 
     deinit { process.terminate() }

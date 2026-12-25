@@ -23,5 +23,7 @@ jobs:
           persist-credentials: false
       - run: swift --version
       - run: swift build
-      - run: swift test
+      - run: swift build --build-tests
+      - name: swift test
+        run: ./scripts/ci-test.sh
       - run: ./scripts/build-app.sh
