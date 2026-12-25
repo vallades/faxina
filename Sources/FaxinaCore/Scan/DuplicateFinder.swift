@@ -13,17 +13,34 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     /// The first is the suggestion of which one stays.
     public var files: [FoundFile]
     public let id: String
+    /// The first can only stay: it is outside the chosen folders.
+    public let firstMustStay: Bool
 
-    init(_ files: [FoundFile]) {
-        func siblings(_ file: FoundFile) -> Int { files.count { $0.sharesStorage(with: file) } }
-        let ranked = files.map { (file: $0, siblings: siblings($0)) }.sorted { one, other in
-            // Keeping the one with most clones moves the fewest files.
-            if one.siblings != other.siblings { return one.siblings > other.siblings }
-            if one.file.modified != other.file.modified { return one.file.modified < other.file.modified }
-            return one.file.path < other.file.path
+    /// `outside` is one more copy, outside the chosen folders.
+    init(_ files: [FoundFile], outside: FoundFile? = nil, homeDevice: UInt64? = nil) {
+        // Counted by key: a group may have thousands of files.
+        var names: [SafetyFS.ID: Int] = [:]
+        var clones: [SafetyFS.ID: Int] = [:]
+        func clone(_ file: FoundFile) -> SafetyFS.ID { SafetyFS.ID(device: file.device, inode: file.cloneID) }
+        for file in files {
+            names[file.identity, default: 0] += 1
+            if file.cloneID != 0 { clones[clone(file), default: 0] += 1 }
         }
-        self.files = ranked.map(\.file)
-        id = ranked.first?.file.path ?? ""
+        func siblings(_ file: FoundFile) -> Int {
+            max(names[file.identity] ?? 0, file.cloneID == 0 ? 0 : clones[clone(file)] ?? 0)
+        }
+        let ranked = files.map { (file: $0, home: $0.device == homeDevice, siblings: siblings($0)) }
+            .sorted { one, other in
+                // An external disk may not be there tomorrow.
+                if one.home != other.home { return one.home }
+                // Keeping the one with most clones moves the fewest files.
+                if one.siblings != other.siblings { return one.siblings > other.siblings }
+                if one.file.modified != other.file.modified { return one.file.modified < other.file.modified }
+                return one.file.path < other.file.path
+            }
+        self.files = (outside.map { [$0] } ?? []) + ranked.map(\.file)
+        id = self.files.first?.path ?? ""
+        firstMustStay = outside != nil
     }
 
     /// Every copy already occupies the same space: removing them frees nothing.
@@ -33,7 +50,8 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
 
     /// What goes when `keep` stays. Its clones stay too, since they take no space.
     public func choice(keeping keep: FoundFile) -> DuplicateChoice {
-        DuplicateChoice(keep: keep, remove: files.filter { !$0.sharesStorage(with: keep) })
+        let keep = firstMustStay ? files[0] : keep
+        return DuplicateChoice(keep: keep, remove: files.filter { !$0.sharesStorage(with: keep) })
     }
 
     /// At most what removing the other copies frees.
@@ -99,14 +117,17 @@ public struct DuplicateFinder: Sendable {
             let found = try everySize.walk(length: target.length, progress: progress)
             var reading = Reading(progress: progress)
             var copies = found.files.filter { $0.path != target.path }
+            let inside = copies.count < found.files.count
             // The target is read apart: when it fails, "no copies" would be a lie.
             for (title, key) in Self.steps where !copies.isEmpty {
                 let expected = try key(target)
                 copies = try reading.keys(of: copies, title, by: key).filter { $0.key == expected }.map(\.file)
             }
+            let group = inside
+                ? DuplicateGroup([target] + copies, homeDevice: homeDevice)
+                : DuplicateGroup(copies, outside: target)
             return DuplicateScanResult(
-                groups: copies.isEmpty ? [] : [DuplicateGroup([target] + copies)], filesRead: found.filesRead,
-                unreadable: found.unreadable, refusedRoots: found.refusedRoots, skipped: reading.skipped)
+                groups: copies.isEmpty ? [] : [group], filesRead: found.filesRead, unreadable: found.unreadable, refusedRoots: found.refusedRoots, skipped: reading.skipped)
         }
     }
 
@@ -122,6 +143,11 @@ public struct DuplicateFinder: Sendable {
         else { throw failure("não é um arquivo comum, está oculto, protegido ou só no iCloud") }
         guard file.length > 0 else { throw failure("está vazio") }
         return file
+    }
+
+    private var homeDevice: UInt64? {
+        guard case .success(let info) = SafetyFS.stat(scanner.home.path) else { return nil }
+        return info.id.device
     }
 
     /// A glance at the ends of each file spares reading most of them whole.
@@ -164,7 +190,8 @@ public struct DuplicateFinder: Sendable {
             sets = Dictionary(grouping: keys) { Key(length: $0.file.length, digest: $0.key) }
                 .mapValues { $0.map(\.file) }
         }
-        return sets.values.filter { $0.count > 1 }.map(DuplicateGroup.init)
+        let homeDevice = homeDevice
+        return sets.values.filter { $0.count > 1 }.map { DuplicateGroup($0, homeDevice: homeDevice) }
             .map { (group: $0, freed: $0.freed(keeping: $0.files[0])) }
             .sorted { $0.freed != $1.freed ? $0.freed > $1.freed : $0.group.id < $1.group.id }
             .map(\.group)

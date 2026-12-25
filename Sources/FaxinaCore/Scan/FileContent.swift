@@ -78,10 +78,9 @@ enum FileContent {
         defer { close(descriptor) }
         func check() throws {
             var info = stat()
-            guard fstat(descriptor, &info) == 0, file.matches(info),
-                // Content kept outside the data, which the comparison would not see.
-                fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, nil, 0, 0, 0) <= 0
-            else { throw Failure.unreadable(file.path) }
+            guard fstat(descriptor, &info) == 0, file.matches(info), !hasResourceFork(descriptor) else {
+                throw Failure.unreadable(file.path)
+            }
         }
         try check()
         // Reading gigabytes must not push everything else out of memory.
@@ -91,6 +90,13 @@ enum FileContent {
         let value = try body(descriptor, buffer)
         try check()
         return value
+    }
+
+    /// Content kept outside the data, which the comparison would not see. Not being
+    /// able to tell counts as having it.
+    private static func hasResourceFork(_ descriptor: Int32) -> Bool {
+        let size = fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, nil, 0, 0, 0)
+        return size > 0 || (size < 0 && errno != ENOATTR && errno != ENOTSUP)
     }
 
     private static func fill(

@@ -29,9 +29,23 @@ struct FileConfirmationView: View {
                 Text("Ficam como estão (\(review.refused.count))").font(.system(size: 13, weight: .bold))
                 rows(review.refused.map { ($0.path, $0.reason, nil) }).frame(maxHeight: 150)
             }
+            let last = review.items.filter { model.lastCopies.contains($0.path) }
+            if !last.isEmpty {
+                Label(
+                    last.count == 1
+                        ? "\(DisplayText.path(last[0].path)) é a cópia que ficou de um duplicado: as outras já foram para a Lixeira."
+                        : "\(last.count) destes arquivos são a cópia que ficou de um duplicado: as outras já foram para a Lixeira.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             if !review.items.isEmpty {
                 Text(
                     "Se a pasta é sincronizada (iCloud Drive, por exemplo), o arquivo também sai dos seus outros aparelhos."
+                        + (review.keepers.isEmpty
+                            ? "" : " Só o conteúdo é comparado: etiquetas e comentários do Finder vão com a cópia movida.")
                 )
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)

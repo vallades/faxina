@@ -27,6 +27,9 @@ public final class CleanupModel {
     public private(set) var progress = ""
     public var errorMessage: String?
 
+    /// Something else is being removed: only one screen acts at a time.
+    var isBlocked: () -> Bool = { false }
+
     private let environment: AppEnvironment
     private var applier: Applier?
     /// Changes whenever what is running stops mattering.
@@ -107,6 +110,10 @@ public final class CleanupModel {
 
     public func review() async {
         guard case .results(let plan) = phase, !selectedCandidates.isEmpty else { return }
+        guard !isBlocked() else {
+            errorMessage = FileMoveModel.blockedMessage
+            return
+        }
         var chosen = plan
         chosen.candidates = selectedCandidates
         let run = start(.checking(plan))
@@ -128,6 +135,11 @@ public final class CleanupModel {
     /// The only path to `Applier.apply`: from the confirmation on screen.
     public func confirm() async {
         guard case .confirming(let plan, let review) = phase, !review.items.isEmpty, let applier else { return }
+        guard !isBlocked() else {
+            cancel()
+            errorMessage = FileMoveModel.blockedMessage
+            return
+        }
         // The question may have been on screen for a long time, and a folder
         // protected meanwhile must count: ask again if anything changed.
         do {

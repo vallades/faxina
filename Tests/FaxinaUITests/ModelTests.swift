@@ -153,6 +153,24 @@ struct Sandbox: Sendable {
         #expect(history.entries.map(\.outcome).count == 2)
     }
 
+    @Test func waitsWhileAnotherScreenIsRemoving() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.project("app")
+        let model = CleanupModel(environment: box.environment)
+        await model.scan()
+        await model.review()
+
+        model.isBlocked = { true }
+        await model.confirm()
+
+        #expect(model.errorMessage == FileMoveModel.blockedMessage)
+        #expect(box.exists("work/app/node_modules"))
+        guard case .results = model.phase else { Issue.record("back to the results"); return }
+        await model.review()
+        guard case .results = model.phase else { Issue.record("does not even check"); return }
+    }
+
     @Test func chosenFoldersWithoutAResultAreListedAsKept() async throws {
         let box = try Sandbox()
         defer { box.remove() }

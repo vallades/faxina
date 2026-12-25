@@ -31,6 +31,23 @@ public final class AppState {
         settings.isLocked = { [cleanup, files, duplicates] in
             cleanup.isCleaning || files.isMoving || duplicates.isMoving
         }
+        cleanup.isBlocked = { [weak files, weak duplicates] in
+            files?.isMoving == true || duplicates?.isMoving == true
+        }
+        files.isBlocked = { [weak cleanup, weak duplicates] in
+            cleanup?.isCleaning == true || duplicates?.isMoving == true
+        }
+        duplicates.isBlocked = { [weak cleanup, weak files] in
+            cleanup?.isCleaning == true || files?.isMoving == true
+        }
+        files.onMoved = { [weak files, weak duplicates] gone, stayed in
+            files?.noteCopies(gone: gone, stayed: stayed)
+            duplicates?.note(gone: gone, stayed: stayed)
+        }
+        duplicates.onMoved = { [weak files, weak duplicates] gone, stayed in
+            duplicates?.noteCopies(gone: gone, stayed: stayed)
+            files?.note(gone: gone, stayed: stayed)
+        }
         settings.load()
         showingOnboarding = settings.needsOnboarding
     }

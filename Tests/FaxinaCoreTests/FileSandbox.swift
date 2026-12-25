@@ -51,7 +51,7 @@ struct FileSandbox {
 
     func trasher(
         _ roots: [String] = ["home/Docs"], protected: [String] = [], beforeMoving: @escaping @Sendable (URL) throws -> Void = { _ in },
-        willMove: @escaping @Sendable () -> Void = {}
+        didCompare: @escaping @Sendable () -> Void = {}, willMove: @escaping @Sendable () -> Void = {}
     ) -> FileTrasher {
         let trash = path("trash")
         return FileTrasher(
@@ -61,6 +61,6 @@ struct FileSandbox {
                 let destination = URL(fileURLWithPath: trash + "/" + UUID().uuidString)
                 try FileManager.default.moveItem(at: url, to: destination)
                 return destination
-            }, inUse: InUseGuard(), home: home, willMove: willMove)
+            }, inUse: InUseGuard(), home: home, didCompare: didCompare, willMove: willMove)
     }
 }

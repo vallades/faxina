@@ -69,7 +69,8 @@ private struct DuplicateResultsView: View {
             }
             if groups.isEmpty {
                 EmptyState(
-                    art: .nothing, title: "Nenhuma cópia encontrada",
+                    art: model.hasMoved ? .clean : .nothing,
+                    title: model.hasMoved ? "Nenhuma cópia restante" : "Nenhuma cópia encontrada",
                     detail: "Só foram procuradas as pastas de arquivos escolhidas nos Ajustes."
                 ) {}
             } else {
@@ -140,8 +141,12 @@ private struct GroupCard: View {
     let model: DuplicatesModel
     let group: DuplicateGroup
     let look: (FoundFile) -> Void
+    @State private var showsAll = false
+
+    private static let shown = 12
 
     var body: some View {
+        let keeper = model.keeper(of: group)
         let first = group.files[0]
         let name = DisplayText.printable((first.path as NSString).lastPathComponent)
         let selected = model.selection.contains(group.id)
@@ -170,15 +175,31 @@ private struct GroupCard: View {
                         .monospacedDigit()
                 }
             }
-            ForEach(group.files) { file in row(file, selected: selected) }
+            // The one that stays is always in sight.
+            let visible = showsAll ? group.files : Array(group.files.prefix(Self.shown))
+            LazyVStack(spacing: 8) {
+                ForEach(visible) { file in row(file, keeper: keeper, selected: selected) }
+                if !visible.contains(where: { $0.path == keeper.path }) {
+                    row(keeper, keeper: keeper, selected: selected)
+                }
+            }
+            if visible.count < group.files.count {
+                Button("Mostrar as \(group.files.count) cópias") { showsAll = true }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.secondaryText)
+                    .padding(.leading, group.isAlreadyShared ? 0 : 26)
+            }
         }
         .card(padding: 14)
     }
 
-    private func row(_ file: FoundFile, selected: Bool) -> some View {
-        let fate = model.fate(of: file, in: group)
+    private func row(_ file: FoundFile, keeper: FoundFile, selected: Bool) -> some View {
+        let fate = DuplicatesModel.fate(of: file, keeper: keeper)
         let path = DisplayText.path(file.path)
-        let clone = group.isAlreadyShared || fate == .staysToo
+        // Clones of the one that stays, or of something else, maybe out of this list.
+        let note: String? = group.isAlreadyShared || fate == .staysToo
+            ? "Clone, não libera espaço" : (fate == .goes && file.sharesSpace ? "Divide espaço com outro arquivo" : nil)
         return HStack(spacing: 8) {
             Button { model.keep(file, in: group) } label: {
                 HStack(spacing: 8) {
@@ -195,21 +216,21 @@ private struct GroupCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(group.isAlreadyShared)
+            .disabled(group.isAlreadyShared || group.firstMustStay)
             .help(path)
             .accessibilityLabel("Manter \(path)")
             .accessibilityAddTraits(fate == .stays ? .isSelected : [])
-            if clone {
-                Text("Clone, não libera espaço")
+            if let note {
+                Text(note)
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color.white.opacity(0.14), in: Capsule())
             }
-            Text(label(fate, selected: selected))
+            Text(group.firstMustStay && fate == .stays ? "Fica (fora das pastas)" : label(fate, selected: selected))
                 .font(.system(size: 11, weight: fate == .goes && selected ? .semibold : .regular))
                 .foregroundStyle(fate == .goes && selected ? Theme.amber : Theme.secondaryText)
-                .frame(width: 104, alignment: .trailing)
+                .frame(width: group.firstMustStay ? 130 : 104, alignment: .trailing)
             RowButton(symbol: "eye", label: "Ver \(path)") { look(file) }
             RowButton(symbol: "folder", label: "Mostrar \(path) no Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)])

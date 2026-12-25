@@ -27,6 +27,14 @@ public class FileMoveModel {
     public private(set) var isStopping = false
     public var errorMessage: String?
 
+    /// Something else is being removed. Two screens at once could each move the copy
+    /// that the other one counts on.
+    var isBlocked: () -> Bool = { false }
+    /// What left its place, and the copies that stayed because of it.
+    var onMoved: (_ gone: Set<String>, _ stayed: Set<String>) -> Void = { _, _ in }
+    /// Copies that stayed when the others went to the Trash, on any screen.
+    private(set) var lastCopies: Set<String> = []
+
     let environment: AppEnvironment
     private var trasher: FileTrasher?
     private var stopScan: (() -> Void)?
@@ -86,6 +94,10 @@ public class FileMoveModel {
 
     func check(_ review: @escaping @Sendable (FileTrasher) throws -> FileReview) async {
         guard case .results = phase else { return }
+        guard !isBlocked() else {
+            errorMessage = Self.blockedMessage
+            return
+        }
         let run = start(.checking)
         do {
             let config = try environment.applyConfig()
@@ -106,6 +118,11 @@ public class FileMoveModel {
     /// The only path to `FileTrasher.apply`: from the confirmation on screen.
     public func confirm() async {
         guard case .confirming(let review) = phase, !review.items.isEmpty, let trasher else { return }
+        guard !isBlocked() else {
+            cancel()
+            errorMessage = Self.blockedMessage
+            return
+        }
         // A folder protected while the question was on screen must count.
         do {
             guard try environment.applyConfig() == trasher.config else {
@@ -145,16 +162,31 @@ public class FileMoveModel {
     }
 
     private func finish(_ review: FileReview, _ results: [FileResult], stoppedEarly: Bool) {
-        remove(
-            Set(
-                results.filter {
-                    switch $0.outcome {
-                    case .trashed, .partial, .deleted: true
-                    case .refused, .failed: false
-                    }
-                }.map(\.file.path)))
+        let gone = Set(
+            results.filter {
+                switch $0.outcome {
+                case .trashed, .partial, .deleted: true
+                case .refused, .failed: false
+                }
+            }.map(\.file.path))
+        remove(gone)
+        onMoved(gone, Set(gone.compactMap { review.keepers[$0]?.path }))
         phase = .done(review, results, stoppedEarly: stoppedEarly)
     }
+
+    func noteCopies(gone: Set<String>, stayed: Set<String>) {
+        lastCopies = lastCopies.union(stayed).subtracting(gone)
+    }
+
+    /// Another screen moved these files: they are no longer listed here.
+    func note(gone: Set<String>, stayed: Set<String>) {
+        noteCopies(gone: gone, stayed: stayed)
+        guard !gone.isEmpty, hasResults else { return }
+        cancel()
+        remove(gone)
+    }
+
+    static let blockedMessage = "Outra tela está removendo itens. Espere terminar e tente de novo."
 
     /// Chosen files with no result. Results come in the order of the items.
     static func kept(_ review: FileReview, _ results: [FileResult]) -> [(path: String, reason: String)] {

@@ -15,6 +15,8 @@ public final class DuplicatesModel: FileMoveModel {
     public private(set) var result: DuplicateScanResult?
     /// The file whose copies were looked for, instead of every duplicate.
     public private(set) var checkedFile: String?
+    /// Copies already went, so an empty list is good news.
+    public private(set) var hasMoved = false
     /// Groups whose other copies should go.
     public private(set) var selection: Set<String> = []
     /// By group, the path of the copy that stays, when it is not the suggested one.
@@ -53,6 +55,7 @@ public final class DuplicatesModel: FileMoveModel {
     override func forgetResults() {
         result = nil
         checkedFile = nil
+        hasMoved = false
         selection = []
         kept = [:]
     }
@@ -61,8 +64,10 @@ public final class DuplicatesModel: FileMoveModel {
     override func remove(_ gone: Set<String>) {
         selection = []
         guard var groups = result?.groups else { return }
+        hasMoved = true
         for index in groups.indices { groups[index].files.removeAll { gone.contains($0.path) } }
-        groups.removeAll { $0.files.count < 2 }
+        // The first may have gone from another screen, and with it what tied it to stay.
+        groups.removeAll { $0.files.count < 2 || ($0.firstMustStay && $0.files[0].path != $0.id) }
         result?.groups = groups
     }
 
@@ -73,12 +78,12 @@ public final class DuplicatesModel: FileMoveModel {
     }
 
     func keep(_ file: FoundFile, in group: DuplicateGroup) {
-        guard case .results = phase, group.files.contains(file) else { return }
+        guard case .results = phase, !group.firstMustStay, group.files.contains(file) else { return }
         kept[group.id] = file.path
     }
 
-    func fate(of file: FoundFile, in group: DuplicateGroup) -> Fate {
-        let keeper = keeper(of: group)
+    /// `keeper` comes from `keeper(of:)`, found once for the whole group.
+    static func fate(of file: FoundFile, keeper: FoundFile) -> Fate {
         if file == keeper { return .stays }
         return file.sharesStorage(with: keeper) ? .staysToo : .goes
     }

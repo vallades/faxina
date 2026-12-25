@@ -129,7 +129,9 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
         try box.file("home/Docs/alone.txt", kilobytes: 2)
 
         let group = try #require(try await box.copies(of: "home/Desk/mine.txt").groups.first)
-        #expect(Set(names(group.files)) == ["mine.txt", "copy.txt"])
+        // Only what is inside the folders can go, whatever is asked for.
+        #expect(names(group.files) == ["mine.txt", "copy.txt"])
+        #expect(names(group.choice(keeping: group.files[1]).remove) == ["copy.txt"])
         #expect(try await box.copies(of: "home/Docs/alone.txt").groups.isEmpty)
         #expect(try await box.copies(of: "home/Docs/copy.txt").groups.isEmpty)
     }
@@ -168,6 +170,35 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
     }
 }
 
+@Suite struct DuplicateGroupTests {
+    private func file(_ path: String, device: UInt64 = 1, inode: UInt64, days: Double = 0) -> FoundFile {
+        FoundFile(
+            path: path, size: 10, length: 10, modified: Date(timeIntervalSince1970: days * 86_400), lastUsed: nil,
+            kind: .other, device: device, inode: inode, sharesSpace: false)
+    }
+
+    @Test func prefersTheCopyOnTheInternalDisk() {
+        let group = DuplicateGroup(
+            [file("/Volumes/X/old", device: 2, inode: 1), file("/new", inode: 1, days: 9)], homeDevice: 1)
+        #expect(group.files.map(\.path) == ["/new", "/Volumes/X/old"])
+    }
+
+    @Test func aHugeGroupDoesNotTakeForever() {
+        let files = (1...20_000).map { file("/\($0)", inode: UInt64($0)) }
+        let elapsed = ContinuousClock().measure {
+            let group = DuplicateGroup(files, homeDevice: 1)
+            #expect(group.choice(keeping: group.files[0]).remove.count == 19_999)
+        }
+        // Comparing every pair took many times this.
+        #expect(elapsed < .seconds(5))
+    }
+
+    @Test func theHomeDiskIsLocal() {
+        #expect(FileExclusions.isLocal(NSHomeDirectory()))
+        #expect(!FileExclusions.isLocal("/nothing/here"))
+    }
+}
+
 @Suite struct DuplicateTrasherTests {
     private func trashed(_ box: FileSandbox) throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: box.path("trash")).count
@@ -188,7 +219,9 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
             return
         }
         #expect(box.exists("home/Docs/in/a.mov") && !box.exists("home/Docs/out/b.mov"))
-        #expect(try box.history.entries().map(\.ruleID) == ["duplicado", "duplicado"])
+        let entries = try box.history.entries()
+        #expect(entries.map(\.ruleID) == ["duplicado", "duplicado"])
+        #expect(entries.last?.detail?.contains(choice.keep.path) == true)
     }
 
     @Test func neverMovesEveryCopy() async throws {
@@ -216,7 +249,7 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
     }
 
     /// Each change happens to the copy that stays, after the confirmation.
-    @Test(arguments: ["gone", "content", "replaced", "link", "protected", "trash"])
+    @Test(arguments: ["gone", "content", "replaced", "link", "protected", "hidden", "trash"])
     func refusesWhenTheKeptCopyNoLongerVouches(_ change: String) async throws {
         let box = try FileSandbox()
         defer { box.remove() }
@@ -239,6 +272,8 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
             try manager.moveItem(atPath: box.path("home/Docs/in"), toPath: box.path("home/aside"))
             try manager.createSymbolicLink(
                 atPath: box.path("home/Docs/in"), withDestinationPath: box.path("home/aside"))
+        case "hidden":
+            #expect(chflags(path, UInt32(UF_HIDDEN)) == 0)
         case "protected":
             trasher = box.trasher(protected: ["home/Docs/in"])
         default:
@@ -317,5 +352,79 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
         }
         #expect(try box.history.entries().last?.trashPath != nil)
         #expect(try trashed(box) == 1)
+    }
+
+    /// Comparing may take minutes: a program may open the copy meanwhile.
+    @Test func aCopyOpenedDuringTheComparisonIsRefused() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let choice = try await box.pair()
+        let path = choice.remove[0].path
+        let reader = Process()
+        reader.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
+        reader.arguments = ["-f", path]
+        reader.standardOutput = FileHandle.nullDevice
+        defer { if reader.isRunning { reader.terminate() } }
+        let process = reader
+        let trasher = box.trasher(didCompare: {
+            try? process.run()
+            for _ in 0..<50 {
+                if let users = try? InUseGuard().snapshot().users(of: path, project: path), !users.isEmpty { return }
+                usleep(50_000)
+            }
+        })
+
+        let results = try trasher.apply(trasher.review([choice]))
+
+        guard case .refused(let reason) = try #require(results.first).outcome else {
+            Issue.record("not refused: \(results)")
+            return
+        }
+        #expect(reason.contains("tail"))
+        #expect(try trashed(box) == 0)
+    }
+
+    /// Same size and date as before, other content.
+    @Test func aDatePutBackDoesNotHideAChange() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let choice = try await box.pair()
+        let keep = choice.keep
+        let trasher = box.trasher(willMove: {
+            guard let handle = FileHandle(forWritingAtPath: keep.path) else { return }
+            try? handle.write(contentsOf: Data([1]))
+            try? handle.close()
+            var info = stat()
+            stat(keep.path, &info)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), timespec(tv_sec: 0, tv_nsec: 0)]
+            let seconds = keep.modified.timeIntervalSince1970
+            times[1].tv_sec = Int(seconds.rounded(.down))
+            times[1].tv_nsec = Int(((seconds - seconds.rounded(.down)) * 1_000_000_000).rounded())
+            utimensat(AT_FDCWD, keep.path, &times, 0)
+        })
+
+        let results = try trasher.apply(trasher.review([choice]))
+
+        guard case .refused = try #require(results.first).outcome else {
+            Issue.record("not refused: \(results)")
+            return
+        }
+        #expect(try trashed(box) == 0)
+    }
+
+    @Test func stoppingDuringTheComparisonLeavesNoTrace() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let choice = try await box.pair()
+        let trasher = box.trasher()
+        let review = try trasher.review([choice])
+
+        let results = try await Task {
+            try trasher.apply(review) { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }.value
+
+        #expect(results.isEmpty)
+        #expect(try trashed(box) == 0)
+        #expect(try box.history.entries().isEmpty)
     }
 }
