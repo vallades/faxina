@@ -112,6 +112,28 @@ O APFS compartilha blocos entre clones, e somar arquivos conta em dobro. O medid
 - Nada vem marcado, porque nada disso se cria de novo.
 - Cada arquivo é conferido de novo antes de ser movido. Como os logs podem ser centenas, a lista de arquivos abertos vale por até 2 segundos entre um log e outro; nos outros arquivos ela é pedida toda vez.
 
+## Caches de ferramentas e Git LFS
+
+A Faxina não apaga nada aqui: quem apaga é o comando de cada ferramenta. `ToolScanner` pergunta e simula; `ToolCleaner` executa o que foi confirmado.
+
+| Ferramenta | Comando | O que sai |
+|---|---|---|
+| Homebrew | `brew cleanup` | downloads e versões antigas; a versão em uso fica |
+| npm | `npm cache clean --force` | todo o cache |
+| pnpm | `pnpm store prune` | pacotes que nenhum projeto usa |
+| uv | `uv cache prune` | o que o uv não usa mais |
+| Git LFS | `git-lfs prune --verify-remote --verify-unreachable --when-unverified=halt` | versões antigas que o servidor também guarda |
+
+- **A lista de comandos é fixa no código.** Sem shell, com caminho absoluto, tempo limite e um ambiente montado do zero: o que está configurado no terminal da pessoa não vale.
+- **O programa precisa ser confiável:** estar numa das pastas onde os instaladores o colocam, e nem ele, nem os links até ele, nem as pastas no caminho podem ser alterados por outra pessoa do Mac que não seja administradora.
+- **Antes de executar** tudo é perguntado e simulado de novo. O comando não roda se a pasta for outra, se a simulação listar algo que não foi confirmado, se houver pasta protegida ou link no caminho, ou se algum processo tiver arquivo aberto ali.
+- **Homebrew:** roda com `HOMEBREW_NO_AUTOREMOVE`, porque o `cleanup` também desinstala programas que nenhum outro usa. Uma linha da simulação que a Faxina não entende deixa o Homebrew de fora.
+- **npm e pnpm** criam a própria pasta só de serem perguntados sobre ela, então só são perguntados quando ela já existe.
+- **pnpm e uv** não têm simulação: a tela mostra o tamanho da pasta e avisa que só parte sai.
+- **Rede:** só a limpeza do Git LFS usa, e a confirmação diz qual servidor será consultado. Nos outros comandos, qualquer tentativa de baixar algo é desviada para um endereço que não responde.
+- **Git LFS:** procura só nas pastas de projetos. Ficam de fora os repositórios que dividem o armazenamento com outros, os que não têm servidor HTTP ou SSH, os que têm configuração que faz o Git executar outros programas e os que mudam a conferência. Com uma pasta no lugar do servidor, o Git LFS responde que conferiu sem ter conferido, e apagaria a única cópia.
+- Cada comando entra no histórico antes de rodar, com o espaço medido antes e depois. O que ele apaga não passa pela Lixeira.
+
 ## O que o macOS permite (sem administrador)
 
 | Dado | Como | Observação |

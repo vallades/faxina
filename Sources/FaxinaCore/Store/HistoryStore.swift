@@ -43,6 +43,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public var trashPath: String?
     public var detail: String?
 
+    /// A tool cleaned its own files, inside `path`: the folder itself was not removed.
+    public var ranCommand: Bool { planID == ToolCleaner.planID }
+
     public init(
         date: Date, operationID: String, planID: String, ruleID: String, path: String,
         action: ActionKind, size: Int64, outcome: Outcome, trashPath: String? = nil, detail: String? = nil

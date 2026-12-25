@@ -110,10 +110,10 @@ private struct HistoryRow: View {
     private var outcome: String {
         switch entry.outcome {
         case .started: "em andamento ou interrompido"
-        case .deleted: "apagado"
+        case .deleted: entry.ranCommand ? "limpo pelo próprio programa" : "apagado"
         case .trashed: "na Lixeira"
         case .failed: "falhou"
-        case .partial: entry.action == .trash ? "na Lixeira, confira" : "apagado em parte"
+        case .partial: entry.action == .trash ? "na Lixeira, confira" : (entry.ranCommand ? "limpo em parte" : "apagado em parte")
         }
     }
 

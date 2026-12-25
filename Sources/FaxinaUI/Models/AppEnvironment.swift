@@ -15,6 +15,8 @@ public struct AppEnvironment: Sendable {
     public var volumes: @Sendable () -> [URL]
     /// Measured along with the home folder.
     public var applications: URL
+    /// Where developer tools are looked for. `nil` for the usual places.
+    public var toolFolders: [String]?
     /// Of the disk of the home folder.
     public var space: @Sendable () -> DiskSpace?
     /// Whether an app with this bundle identifier is open.
@@ -33,6 +35,7 @@ public struct AppEnvironment: Sendable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         volumes: @escaping @Sendable () -> [URL] = { TrashScanner.mountedVolumes() },
         applications: URL = URL(fileURLWithPath: "/Applications", isDirectory: true),
+        toolFolders: [String]? = nil,
         space: (@Sendable () -> DiskSpace?)? = nil,
         isRunning: @escaping @Sendable (String) -> Bool = { id in
             // The engine asks from another thread, while the main one is free to answer.
@@ -53,6 +56,7 @@ public struct AppEnvironment: Sendable {
         self.home = home
         self.volumes = volumes
         self.applications = applications
+        self.toolFolders = toolFolders
         self.space = space ?? { DiskSpace.read(at: home) }
         self.isRunning = isRunning
         self.quit = quit

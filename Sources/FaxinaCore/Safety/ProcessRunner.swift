@@ -18,10 +18,11 @@ enum ProcessRunner {
         case signalled
     }
 
-    /// Errors from launching the program are passed on as they are.
+    /// Errors from launching the program are passed on as they are. At the deadline the
+    /// program is asked to end, and killed `grace` seconds later.
     static func run(
         executableURL: URL, arguments: [String], environment: [String: String],
-        directory: URL? = nil, timeout: TimeInterval
+        directory: URL? = nil, timeout: TimeInterval, grace: TimeInterval = 0
     ) throws -> Output {
         let process = Process()
         process.executableURL = executableURL
@@ -53,7 +54,12 @@ enum ProcessRunner {
         while descriptors.contains(where: { $0.fd >= 0 }) {
             let remaining = deadline.timeIntervalSinceNow
             if remaining <= 0 {
-                kill(process.processIdentifier, SIGKILL)
+                if grace > 0 {
+                    process.terminate()
+                    let limit = Date().addingTimeInterval(grace)
+                    while process.isRunning, Date() < limit { usleep(50_000) }
+                }
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                 process.waitUntilExit()
                 throw Failure.timedOut
             }
