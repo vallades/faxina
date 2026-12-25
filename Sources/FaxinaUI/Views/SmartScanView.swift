@@ -131,9 +131,10 @@ private struct SmartResultsView: View {
                         Text(DisplayText.size(model.total)).font(.system(size: 52, weight: .bold)).monospacedDigit()
                     }
                 }
-                Text(SmartText.when(date) + SmartText.gap(total: model.total, model.coverage))
+                Text(SmartText.when(date) + SmartText.gap(total: model.total, model.coverage, old: model.hasOldTotal))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,7 +172,7 @@ private struct SmartResultsView: View {
                         Text(detail)
                             .font(.system(size: 12))
                             .foregroundStyle(SmartText.needsAttention(status) ? Theme.amber : Theme.secondaryText)
-                            .lineLimit(prominent ? 2 : 3, reservesSpace: true)
+                            .lineLimit(3, reservesSpace: true)
                             .multilineTextAlignment(.leading)
                             .help(detail)
                     }
@@ -261,26 +262,34 @@ extension SmartScanModel.Step {
         case .results(let date):
             headline(total: model.total, model.coverage)
                 + (model.total > 0 ? " " + CleanupText.upTo(model.total) : "") + ". " + when(date)
+                + (model.hasOldTotal ? oldTotal : "")
         }
     }
+
+    private static let oldTotal = " Parte é de uma busca anterior, que ficou como estava."
 
     static func headline(total: Int64, _ coverage: SmartScanModel.Coverage) -> String {
         if total > 0 { return "Dá para recuperar" }
         return switch coverage {
         case .complete: "Nada para limpar em projetos, lixo e caches"
         case .afterCleaning: "Verifique de novo para medir o que sobrou"
+        case .searching: "Uma busca ainda está em andamento"
         case .partial: "Não deu para medir tudo"
         }
     }
 
     /// The headline already says so when there is no total.
-    static func gap(total: Int64, _ coverage: SmartScanModel.Coverage) -> String {
-        guard total > 0 else { return "" }
-        return switch coverage {
-        case .complete: ""
-        case .afterCleaning: " O que sobrou da limpeza não entra nesta conta."
-        case .partial: " Projetos ou lixo ficaram, em parte, fora desta conta."
-        }
+    static func gap(total: Int64, _ coverage: SmartScanModel.Coverage, old: Bool = false) -> String {
+        let before = old ? oldTotal : ""
+        guard total > 0 else { return before }
+        let rest =
+            switch coverage {
+            case .complete: ""
+            case .afterCleaning: " O que sobrou da limpeza não entra nesta conta."
+            case .searching: " Uma busca ainda está em andamento e pode aumentar esta conta."
+            case .partial: " Projetos ou lixo ficaram, em parte, fora desta conta."
+            }
+        return before + rest
     }
 
     static func when(_ date: Date, now: Date = Date()) -> String {
@@ -298,12 +307,13 @@ extension SmartScanModel.Step {
         case .outdated: "Mudou depois"
         case .noFolder: "Sem pasta escolhida"
         case .failed: "Não deu para verificar"
+        case .inUse: "Em uso"
         case .notChecked: "Não verificado"
         }
     }
 
     static func detail(_ step: SmartScanModel.Step, _ status: Status, old: Bool) -> String {
-        detail(step, status) + (old ? " Resultado anterior a esta verificação." : "")
+        detail(step, status) + (old ? " É de uma busca anterior: abra para refazer." : "")
     }
 
     static func detail(_ step: SmartScanModel.Step, _ status: Status) -> String {
@@ -318,6 +328,7 @@ extension SmartScanModel.Step {
         case .outdated: "Algo foi removido depois da medição. Verifique de novo."
         case .noFolder: "Abra para escolher onde procurar."
         case .failed(let reason): reason
+        case .inUse: "Há cópias de um arquivo só, com algo marcado. Abra para terminar."
         case .notChecked: "Verifique de novo, ou abra para procurar só aqui."
         }
     }
@@ -326,7 +337,7 @@ extension SmartScanModel.Step {
         switch status {
         case .found(_, _, let incomplete): incomplete
         case .noFolder, .failed, .cleaned(false): true
-        case .searching, .cleaned(true), .outdated, .notChecked: false
+        case .searching, .cleaned(true), .outdated, .inUse, .notChecked: false
         }
     }
 

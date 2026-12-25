@@ -8,11 +8,13 @@ enum ContentGuard {
         case trashOnly(String)
         /// Holds, or may hold, something that exists nowhere else. In Portuguese.
         case keep(String)
+        /// Could not be looked at, so it stays. In Portuguese.
+        case unreadable(String)
     }
 
     static func verdict(folder: String, rule: Rule, parent: String) -> Verdict {
         guard case .success(let listing) = FileSystem.list(folder), listing.errors == 0 else {
-            return .keep("Não foi possível ler o conteúdo da pasta: foi mantida.")
+            return .unreadable("Não foi possível ler o conteúdo da pasta: foi mantida.")
         }
         let names = Set(listing.entries.map { $0.name.lowercased() })
         let name = rule.match.dirName.lowercased()
@@ -45,7 +47,7 @@ enum ContentGuard {
         if names.contains("deploy") {
             let deploy = FileSystem.join(folder, "deploy")
             guard case .success(let listing) = FileSystem.list(deploy), listing.errors == 0 else {
-                return .keep("Não foi possível ler target/deploy: foi mantida.")
+                return .unreadable("Não foi possível ler target/deploy: foi mantida.")
             }
             if listing.entries.contains(where: { $0.name.lowercased().contains("keypair") }) {
                 return .keep("Há chaves (keypair) em target/deploy, que o build não recria iguais: foi mantida.")

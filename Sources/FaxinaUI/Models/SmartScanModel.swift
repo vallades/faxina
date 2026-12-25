@@ -31,6 +31,8 @@ public final class SmartScanModel {
         /// No folder to look in was chosen.
         case noFolder
         case failed(String)
+        /// The screen has the copies of a single file, with something chosen.
+        case inUse
         case notChecked
     }
 
@@ -45,6 +47,8 @@ public final class SmartScanModel {
         case complete
         /// What was left by a cleanup.
         case afterCleaning
+        /// What a search that did not end may find.
+        case searching
         /// Something that was not looked at, or could not be read.
         case partial
     }
@@ -225,6 +229,7 @@ public final class SmartScanModel {
         case .duplicates:
             if case .scanning = duplicates.phase { return .searching }
             // The copies of one file say nothing about the others.
+            if duplicates.checkedFile != nil, Self.isBusy(duplicates) { return .inUse }
             guard let result = duplicates.result, duplicates.checkedFile == nil else { return missing(step) }
             return .found(
                 size: result.groups.reduce(0) { $0 + duplicates.freed($1) }, count: result.groups.count,
@@ -281,16 +286,19 @@ public final class SmartScanModel {
         return total
     }
 
+    /// Some of `total` was found before this smart scan.
+    var hasOldTotal: Bool { isFromBefore(.projects) || isFromBefore(.junk) }
+
     var coverage: Coverage {
-        var result = Coverage.complete
-        for step in [Step.projects, .junk] {
+        let parts = [Step.projects, .junk].map { step -> Coverage in
             switch status(of: step) {
-            case .found(_, _, false): break
-            case .cleaned: if result == .complete { result = .afterCleaning }
-            case .found, .searching, .outdated, .noFolder, .failed, .notChecked: result = .partial
+            case .found(_, _, false): .complete
+            case .cleaned: .afterCleaning
+            case .searching: .searching
+            case .found, .outdated, .noFolder, .failed, .inUse, .notChecked: .partial
             }
         }
-        return result
+        return [.searching, .partial, .afterCleaning].first(where: parts.contains) ?? .complete
     }
 
     /// Without what already counted in `folders`, given with their sizes.

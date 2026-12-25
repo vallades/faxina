@@ -535,7 +535,7 @@ extension Sandbox {
         let box = try Sandbox()
         defer { box.remove() }
         try box.project("app")
-        for giveUp in [CleanupModel.cancel, CleanupModel.reset] {
+        for cancels in [true, false] {
             let reads = Reads()
             var environment = box.environment
             let config = environment.scanConfig
@@ -546,11 +546,108 @@ extension Sandbox {
             let model = CleanupModel(environment: environment)
             reads.at(1) {
                 #expect(model.phase == .scanning)
-                giveUp(model)()
+                if cancels { model.cancel() } else { model.reset() }
             }
             await model.scan()
             #expect(model.search?.isCancelled == true)
             #expect(model.phase == .idle && model.errorMessage == nil)
         }
+    }
+
+    /// Closed to reading, and with a Git that does not answer.
+    @Test func aProjectThatCouldNotBeCheckedIsSaid() async throws {
+        for breaks in ["modules", "git"] {
+            let box = try Sandbox()
+            let modules = box.url("work/loose/node_modules").path
+            defer {
+                chmod(modules, 0o755)
+                box.remove()
+            }
+            if breaks == "git" {
+                try box.project("app")
+                try box.file("work/app/.git/config", "[core\n broken")
+            } else {
+                try box.looseProject("loose")
+                try #require(chmod(modules, 0) == 0)
+            }
+            let screens = Screens(box.environment)
+            await screens.smart.scan()
+            #expect(screens.smart.status(of: .projects) == .found(size: 0, count: 0, incomplete: true), "\(breaks)")
+        }
+    }
+
+    @Test func aChoiceUndoneOrMovedDoesNotHoldTheSearch() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let state = AppState(environment: box.environment)
+        await state.smart.scan()
+        let caches = try #require(state.junk.found).caches.items
+        let chosen = state.junk.selectedItems
+        state.junk.set(caches, selected: false)
+        #expect(state.junk.isEdited)
+        state.junk.set(chosen, selected: true)
+        #expect(!state.junk.isEdited)
+
+        // The copy that stays was picked, and the other one went.
+        let group = try #require(state.duplicates.result?.groups.first)
+        state.duplicates.keep(group.files[1], in: group)
+        #expect(state.duplicates.hasChoice)
+        state.duplicates.set(group, selected: true)
+        await state.duplicates.review()
+        await state.duplicates.confirm()
+        state.duplicates.backToResults()
+        #expect(!state.duplicates.hasChoice)
+
+        await state.smart.scan()
+        #expect(!state.smart.isFromBefore(.junk) && !state.smart.isFromBefore(.duplicates))
+        #expect(!state.smart.hasOldTotal)
+    }
+
+    @Test func aTotalThatWasLeftAloneSaysSo() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let screens = Screens(box.environment)
+        await screens.junk.scan()
+        screens.junk.set(try #require(screens.junk.found).caches.items, selected: false)
+        await screens.smart.scan()
+        #expect(screens.smart.hasOldTotal)
+        #expect(SmartText.gap(total: 1, .complete, old: true).contains("anterior"))
+        #expect(SmartText.summary(screens.smart).contains("anterior"))
+    }
+
+    @Test func whatWasOnlyRefusedDoesNotChangeTheTrash() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        final class Flag: @unchecked Sendable { var isOpen = false }
+        let browser = Flag()
+        var environment = box.environment
+        environment.isRunning = { _ in browser.isOpen }
+        let state = AppState(environment: environment)
+        await state.smart.scan()
+        await state.reviewJunk()
+        browser.isOpen = true
+        await state.junk.confirm()
+        guard case .found = state.smart.status(of: .trash) else {
+            Issue.record("\(state.smart.status(of: .trash))")
+            return
+        }
+    }
+
+    @Test func theCopiesOfOneFileBeingChosenAreNotADeadEnd() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let screens = Screens(box.environment)
+        await screens.files.scan()
+        await screens.duplicates.scan()
+        let group = try #require(screens.duplicates.result?.groups.first)
+        await screens.duplicates.scan(for: URL(fileURLWithPath: group.files[0].path))
+        let copies = try #require(screens.duplicates.result?.groups.first)
+        screens.duplicates.set(copies, selected: true)
+        await screens.smart.scan()
+        #expect(screens.smart.status(of: .duplicates) == .inUse)
     }
 }

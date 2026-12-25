@@ -23,8 +23,10 @@ public final class CleanupModel {
     public private(set) var phase: Phase = .idle
     /// Paths of the chosen folders.
     public private(set) var selection: Set<String> = []
-    /// The person changed what comes chosen.
-    private(set) var isEdited = false
+    /// What came chosen from the search.
+    private var suggested: Set<String> = []
+    /// What is chosen is not what came chosen.
+    var isEdited: Bool { selection != suggested }
     /// The last thing the engine said it was doing, in Portuguese.
     public private(set) var progress = ""
     public var errorMessage: String?
@@ -71,8 +73,8 @@ public final class CleanupModel {
             search = task
             let plan = try await task.value
             guard run == generation else { return }
-            isEdited = false
-            selection = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
+            suggested = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
+            selection = suggested
             phase = .results(plan)
             // As the command line does, so that `faxina show` can read it.
             do {
@@ -100,7 +102,6 @@ public final class CleanupModel {
 
     public func set(_ candidates: [Candidate], selected: Bool) {
         guard case .results = phase else { return }
-        isEdited = true
         if selected {
             selection.formUnion(candidates.map(\.path))
         } else {
@@ -169,10 +170,11 @@ public final class CleanupModel {
         do {
             let results = try await applier.apply(review, progress: reporter(run))
             phase = .done(plan, review, results, stoppedEarly: false)
-            onCleaned()
+            if results.contains(where: \.outcome.didRemove) { onCleaned() }
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
             phase = .done(plan, review, done, stoppedEarly: true)
+            // The one it stopped at may have gone without a result.
             onCleaned()
         } catch {
             errorMessage = message(for: error)
@@ -215,6 +217,7 @@ public final class CleanupModel {
         _ = start(.idle)
         applier = nil
         selection = []
+        suggested = []
     }
 
     private func start(_ next: Phase) -> Int {
@@ -241,6 +244,14 @@ extension ApplyResult.Outcome {
         switch self {
         case .deleted, .trashed: true
         case .partial, .refused, .failed: false
+        }
+    }
+
+    /// Some of it left its place.
+    var didRemove: Bool {
+        switch self {
+        case .deleted, .trashed, .partial: true
+        case .refused, .failed: false
         }
     }
 }

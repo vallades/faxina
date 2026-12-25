@@ -6,6 +6,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ### Adicionado
 - **Verificação inteligente**, no Início: procura projetos parados, lixo e caches, arquivos grandes, duplicados e mede as Lixeiras, uma busca por vez, e resume tudo numa tela. Só lê. O total soma apenas projetos e lixo; arquivos pessoais aparecem à parte, para rever. "Limpar" leva à confirmação de Lixo e caches.
+- Uma pasta escolhida para procurar arquivos grandes ou duplicados que não existe mais, como a de um disco desconectado, agora aparece como não verificada.
 - Cancelar a busca de projetos parados agora interrompe a leitura do disco, em vez de só esconder o resultado.
 - Tela **Caches e Git LFS**: limpa os caches do Homebrew, npm, pnpm e uv e os arquivos antigos do Git LFS pelo comando de cada ferramenta. Mostra o comando exato antes, não marca nada sozinha e só apaga arquivos do Git LFS depois que o servidor confirma ter uma cópia.
 - **Lixo e caches** também encontra logs, relatórios de falhas e instaladores (`.dmg` e `.pkg`) com mais de 30 dias. Vêm desmarcados e só vão para a Lixeira.

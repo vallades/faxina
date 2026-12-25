@@ -146,8 +146,8 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 
 - **Só lê.** Não marca nem remove nada. "Limpar" abre a confirmação de Lixo e caches, que confere tudo de novo.
 - **O total soma projetos parados e lixo e caches.** Um instalador dentro de uma pasta já contada não entra duas vezes. Arquivos grandes, duplicados e Lixeiras ficam fora da soma.
-- **O que não foi lido é dito.** O motor marca em `Skipped.unread` o que ficou de fora por não ter sido lido. "Nada" só aparece quando não há nenhuma marca dessas; as pastas de dentro que você protegeu são escolha sua e não contam. Uma busca que falha não para as outras.
-- **O que você está fazendo em outra tela fica como está.** Se há uma busca rodando, algo que você marcou ou uma pergunta aberta, aquela busca não é refeita, e o cartão diz que o resultado é anterior.
+- **O que não foi lido é dito.** O motor marca em `Skipped.unread` o que ficou de fora por não ter sido lido. "Nada" só aparece quando não há nenhuma marca dessas; uma pasta protegida dentro do lugar da busca é escolha sua e não conta, mas um lugar inteiro protegido, como a pasta Downloads, conta. Uma busca que falha não para as outras.
+- **O que você está fazendo em outra tela fica como está.** Se há uma busca rodando, algo que você marcou ou uma pergunta aberta, aquela busca não é refeita, e o cartão e o total dizem que o resultado é anterior.
 - **Cancelar** interrompe a busca em andamento. A de projetos lança erro em vez de devolver um plano pela metade. O que as buscas anteriores acharam continua nas telas delas.
 
 ## O que o macOS permite (sem administrador)

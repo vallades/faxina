@@ -299,7 +299,7 @@ extension DependencyScanner {
                 "A pasta tem um repositório Git dentro (\(repository)), que pode ter trabalho que só existe ali: foi mantida."
             )
         case .unknown(let message):
-            return skip("O Git não confirmou que é seguro remover, a pasta foi mantida. Detalhe: \(message)")
+            return skip("O Git não confirmou que é seguro remover, a pasta foi mantida. Detalhe: \(message)", unread: true)
         }
 
         if activity.errors > 0 {
@@ -317,6 +317,8 @@ extension DependencyScanner {
             notes.append(note)
         case .keep(let reason):
             return skip(reason)
+        case .unreadable(let reason):
+            return skip(reason, unread: true)
         }
 
 
@@ -328,7 +330,7 @@ extension DependencyScanner {
                     located: item, lastActivity: lastActivity, identity: identity,
                     action: action, risk: risk, notes: notes))
         } catch {
-            return skip("Não foi possível ler a identificação da pasta.")
+            return skip("Não foi possível ler a identificação da pasta.", unread: true)
         }
     }
 

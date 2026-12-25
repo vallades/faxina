@@ -53,7 +53,8 @@ struct TrashView: View {
             ScreenHeader(
                 title: "Lixeiras",
                 subtitle: (complete ? "Ao todo" : "No que deu para ler") + ", até \(DisplayText.size(total)). "
-                    + "Medido às \(date.formatted(date: .omitted, time: .shortened)).")
+                    + "Medido às \(date.formatted(date: .omitted, time: .shortened))."
+                    + (model.isOutdated ? " Algo foi removido depois disso: verifique de novo." : ""))
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(found) { row($0) }

@@ -55,11 +55,12 @@ public final class AppState {
         cleanup.onCleaned = { [weak self] in self?.noteRemoval() }
         junk.isBlocked = { [weak self] in self?.isActing == true }
         tools.isBlocked = { [weak self] in self?.isActing == true }
-        tools.onCleaned = { [weak self] in self?.noteRemoval() }
+        // What the tools clean does not go to the Trash.
+        tools.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         let known = KnownCopies()
         junk.known = known
         junk.onCleaned = { [weak self] gone in
-            self?.noteRemoval()
+            if !gone.isEmpty { self?.noteRemoval() }
             self?.movers.forEach { $0.note(gone: gone) }
         }
         for mover in movers {
@@ -67,7 +68,7 @@ public final class AppState {
             mover.known = known
             mover.onMoved = { [weak self, weak mover] gone in
                 guard let self else { return }
-                noteRemoval()
+                if !gone.isEmpty { noteRemoval() }
                 junk.note(gone: gone)
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
