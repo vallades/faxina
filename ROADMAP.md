@@ -70,7 +70,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 ## 4. Limpeza e verificação inteligente
 
 - [x] Regras de caches de apps e navegadores
-- [ ] Logs e instaladores antigos
+- [x] Logs e instaladores antigos
 - [x] Avisar quando o app precisa ser fechado
 - [ ] Caches de ferramentas e `git lfs prune` pelos comandos de cada uma
 - [ ] Verificação inteligente: roda os scans e resume num só resultado

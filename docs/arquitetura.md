@@ -103,6 +103,15 @@ O APFS compartilha blocos entre clones, e somar arquivos conta em dobro. O medid
 - **App aberto:** nada é removido. A Faxina pergunta antes da conferência, antes de agir e logo antes de remover, e também recusa se algum processo tem arquivo aberto ali. "Encerrar" pede ao app para fechar, sem forçar.
 - **Nova regra:** precisa de documentação do programa, ou de teste, dizendo que ele cria o cache de novo, e de todos os identificadores que escrevem na pasta.
 
+## Logs e instaladores antigos
+
+`LogScanner` e `InstallerScanner` só leem. Quem move é o `FileTrasher`, que não sabe apagar de vez.
+
+- **Logs:** só em `~/Library/Logs`, só com nome de log ou de relatório de falha (`.log`, `.ips`, `.crash` e os nomes de rotação, como `.log.1.gz`) e sem mudanças há mais de 30 dias. Um nome só de números, como `000003.log`, fica de fora: é assim que alguns bancos de dados guardam o que ainda não salvaram.
+- **Instaladores:** só `.dmg` e `.pkg` em Downloads, que chegaram e foram mexidos pela última vez há mais de 30 dias. "Parece ser de um app instalado" compara só os nomes, então é um palpite, e a tela diz isso.
+- Nada vem marcado, porque nada disso se cria de novo.
+- Cada arquivo é conferido de novo antes de ser movido. Como os logs podem ser centenas, a lista de arquivos abertos vale por até 2 segundos entre um log e outro; nos outros arquivos ela é pedida toda vez.
+
 ## O que o macOS permite (sem administrador)
 
 | Dado | Como | Observação |

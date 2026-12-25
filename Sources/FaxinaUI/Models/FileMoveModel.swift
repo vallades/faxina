@@ -147,6 +147,12 @@ public class FileMoveModel {
             errorMessage = message(for: error)
             return
         }
+        // Other screens may have moved the copy that would stay.
+        guard Set(known.last(in: review)).isSubset(of: lastCopies) else {
+            cancel()
+            errorMessage = KnownCopies.changedMessage
+            return
+        }
         let run = start(.moving(review))
         self.trasher = nil
         let report = reporter(run)

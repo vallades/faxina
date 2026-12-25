@@ -2,26 +2,33 @@ import AppKit
 import FaxinaCore
 import SwiftUI
 
-/// The question before any cache is removed. It shows `review` and nothing else: what is
+/// The question before anything is removed. It shows `review` and nothing else: what is
 /// listed here is what `JunkModel.confirm` removes.
 ///
 /// "Limpar agora" has no keyboard shortcut on purpose, and Return is swallowed.
 struct JunkConfirmationView: View {
     let model: JunkModel
-    let review: CacheReview
+    let review: JunkReview
     @FocusState private var cancelFocused: Bool
 
-    private var permanent: [CacheItem] { review.items.filter { $0.action == .delete } }
+    private typealias Line = (path: String, size: Int64)
+
+    private var permanent: [Line] {
+        review.caches.items.filter { $0.action == .delete }.map { ($0.path, $0.size) }
+    }
     /// Everything else, so that no item is ever left out of the lists.
-    private var trashed: [CacheItem] { review.items.filter { $0.action != .delete } }
+    private var trashed: [Line] {
+        review.caches.items.filter { $0.action != .delete }.map { ($0.path, $0.size) }
+            + (review.logs.items + review.installers.items).map { ($0.path, $0.size) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
-                title: review.items.isEmpty ? "Nada para limpar" : "Limpar \(total(review.items))?",
-                subtitle: review.items.isEmpty
-                    ? "Nenhum dos caches escolhidos pode ser removido agora."
-                    : "Na lista: \(JunkText.caches(review.items.count)). Confira antes de continuar.")
+                title: review.count == 0 ? "Nada para limpar" : "Limpar \(total(permanent + trashed))?",
+                subtitle: review.count == 0
+                    ? "Nada do que você escolheu pode ser removido agora."
+                    : "Na lista: \(JunkText.items(review.count)). Confira antes de continuar.")
             if !permanent.isEmpty {
                 panel(
                     "Apagar de vez", "flame", Theme.amber,
@@ -31,7 +38,7 @@ struct JunkConfirmationView: View {
             if !trashed.isEmpty {
                 panel(
                     "Vai para a Lixeira", "trash", Theme.lavender,
-                    "Se um app estranhar, dá para devolver. Só libera espaço quando você esvaziar a Lixeira.", trashed)
+                    "Se fizer falta, dá para devolver. Só libera espaço quando você esvaziar a Lixeira.", trashed)
             }
             if !review.refused.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -39,9 +46,20 @@ struct JunkConfirmationView: View {
                     rows(review.refused.map { ($0.path, $0.reason) })
                 }
                 .card(padding: 12)
-                .frame(maxHeight: review.items.isEmpty ? .infinity : 130)
-            } else if review.items.isEmpty {
+                .frame(maxHeight: review.count == 0 ? .infinity : 130)
+            } else if review.count == 0 {
                 Spacer()
+            }
+            if !model.lastCopies.isEmpty {
+                Label(
+                    "Pelo que a Faxina conferiu, não sobra nenhuma cópia de "
+                        + (model.lastCopies.count == 1
+                            ? DisplayText.path(model.lastCopies[0]) : "\(model.lastCopies.count) destes arquivos") + ".",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
                 Spacer()
@@ -51,7 +69,7 @@ struct JunkConfirmationView: View {
                     .focused($cancelFocused)
                 Button("Limpar agora") { Task { await model.confirm() } }
                     .buttonStyle(CapsuleButtonStyle(prominent: true))
-                    .disabled(review.items.isEmpty)
+                    .disabled(review.count == 0)
             }
         }
         .padding(28)
@@ -63,10 +81,10 @@ struct JunkConfirmationView: View {
         .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")]) { _ in .handled }
     }
 
-    private func total(_ items: [CacheItem]) -> String { CleanupText.upTo(items.reduce(Int64(0)) { $0 + $1.size }) }
+    private func total(_ items: [Line]) -> String { CleanupText.upTo(items.reduce(Int64(0)) { $0 + $1.size }) }
 
     private func panel(
-        _ title: String, _ icon: String, _ tint: Color, _ detail: String, _ items: [CacheItem]
+        _ title: String, _ icon: String, _ tint: Color, _ detail: String, _ items: [Line]
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -107,18 +125,19 @@ struct JunkConfirmationView: View {
     }
 }
 
-/// What really happened to each cache.
+/// What really happened to each item.
 struct JunkDoneView: View {
     let state: AppState
-    let review: CacheReview
-    let results: [CacheResult]
+    let review: JunkReview
+    let results: JunkResults
     let stoppedEarly: Bool
 
     var body: some View {
-        let deleted = results.filter { $0.outcome == .deleted }.map(\.item)
-        let trashed = results.filter { if case .trashed = $0.outcome { true } else { false } }.map(\.item)
+        let rows = results.rows
+        let deleted = rows.filter { $0.outcome == .deleted }
+        let trashed = rows.filter { if case .trashed = $0.outcome { true } else { false } }
         let pending = pending
-        let partial = results.contains { if case .partial = $0.outcome { true } else { false } }
+        let partial = rows.contains { if case .partial = $0.outcome { true } else { false } }
         let clean = pending.isEmpty && !stoppedEarly
         VStack(spacing: 14) {
             if clean { Art(name: .clean, side: 110) }
@@ -134,8 +153,8 @@ struct JunkDoneView: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(deleted) { row($0.path, "Apagado de vez", "checkmark.circle.fill", Theme.lavender) }
-                    ForEach(trashed) { row($0.path, "Na Lixeira", "trash.circle.fill", Theme.lavender) }
+                    ForEach(deleted, id: \.path) { row($0.path, "Apagado de vez", "checkmark.circle.fill", Theme.lavender) }
+                    ForEach(trashed, id: \.path) { row($0.path, "Na Lixeira", "trash.circle.fill", Theme.lavender) }
                     ForEach(pending, id: \.path) {
                         row($0.path, DisplayText.printable($0.reason), "minus.circle.fill", Theme.amber)
                     }
@@ -165,22 +184,22 @@ struct JunkDoneView: View {
     }
 
     private var pending: [(path: String, reason: String)] {
-        results.compactMap { result in
+        results.rows.compactMap { result in
             switch result.outcome {
             case .deleted, .trashed: nil
-            case .refused(let reason): (result.item.path, reason)
-            case .failed(let reason): (result.item.path, "Não foi removido: " + reason)
-            case .partial(let reason): (result.item.path, "Removido só em parte: " + reason)
+            case .refused(let reason): (result.path, reason)
+            case .failed(let reason): (result.path, "Não foi removido: " + reason)
+            case .partial(let reason): (result.path, "Removido só em parte: " + reason)
             }
         } + JunkModel.kept(review, results)
     }
 
-    private func total(_ title: String, _ items: [CacheItem]) -> some View {
+    private func total(_ title: String, _ items: [JunkRow]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 12, weight: .semibold))
             Text(items.isEmpty ? "nada" : CleanupText.upTo(items.reduce(Int64(0)) { $0 + $1.size }))
                 .font(.system(size: 22, weight: .bold))
-            Text(JunkText.caches(items.count)).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+            Text(JunkText.items(items.count)).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 14)

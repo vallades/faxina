@@ -206,11 +206,8 @@ private struct CategoryBar: View {
             Shortcut(
                 section: .junk, title: "Lixo e caches", icon: "eraser", tint: Theme.lime,
                 detail: state.junk.found.map {
-                    $0.items.isEmpty
-                        ? "Nada para limpar"
-                        : JunkText.caches($0.items.count) + ", "
-                            + CleanupText.upTo($0.items.reduce(Int64(0)) { $0 + $1.size })
-                } ?? "O que apps e navegadores deixam para trás"),
+                    $0.isEmpty ? "Nada para limpar" : "Encontrado: " + CleanupText.upTo($0.size)
+                } ?? "Caches, logs e instaladores antigos"),
             Shortcut(
                 section: .diskMap, title: "Mapa do disco", icon: "rectangle.3.group", tint: DiskPalette.colors[1],
                 detail: "O tamanho de cada pasta, lado a lado"),
