@@ -190,7 +190,7 @@ public struct Remover: Sendable {
     }
 
     /// Listing an iCloud "dataless" folder would download it; fail with an error instead.
-    private static func withoutDownloads<T>(_ body: () throws -> T) throws -> T {
+    static func withoutDownloads<T>(_ body: () throws -> T) throws -> T {
         let policy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
         setiopolicy_np(
             IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD,

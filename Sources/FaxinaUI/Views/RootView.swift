@@ -11,7 +11,7 @@ public struct RootView: View {
 
     public var body: some View {
         ZStack {
-            Backdrop()
+            Backdrop(warm: state.section == .largeFiles && !state.showingOnboarding)
             if state.showingOnboarding {
                 OnboardingView(state: state)
             } else {
@@ -29,6 +29,7 @@ public struct RootView: View {
     @ViewBuilder private var content: some View {
         switch state.section {
         case .projects: CleanupView(state: state)
+        case .largeFiles: LargeFilesView(state: state)
         case .history: HistoryView(model: state.history)
         case .settings: SettingsView(state: state)
         }

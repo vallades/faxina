@@ -51,11 +51,17 @@ public struct Config: Codable, Sendable, Equatable {
     public var protectedPaths: [String]
     public var idleDays: Int
     public var rules: [Rule]
+    /// Folders where large files are looked for. Apart from `roots`: personal
+    /// files are only read where the person asked for it.
+    public var fileRoots: [String]?
 
-    public init(roots: [String], protectedPaths: [String], idleDays: Int, rules: [Rule]) {
+    public init(
+        roots: [String], protectedPaths: [String], idleDays: Int, rules: [Rule], fileRoots: [String]? = nil
+    ) {
         self.roots = roots
         self.protectedPaths = protectedPaths
         self.idleDays = idleDays
         self.rules = rules
+        self.fileRoots = fileRoots
     }
 }

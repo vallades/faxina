@@ -11,7 +11,7 @@ struct ScanSandbox {
 
     init() throws {
         let base = TestDirectory.base
-            .appendingPathComponent("faxina-scan-\(UUID().uuidString)")
+            .appendingPathComponent("faxina-scan-\(UUID().uuidString).noindex")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         let resolved = realpath(base.path, nil)!
         defer { free(resolved) }

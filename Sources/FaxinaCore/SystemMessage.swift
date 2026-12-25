@@ -38,6 +38,8 @@ enum SystemMessage {
             return "sem espaço em disco"
         case (NSCocoaErrorDomain, NSFileWriteVolumeReadOnlyError):
             return "o volume é somente leitura"
+        case (NSCocoaErrorDomain, NSFeatureUnsupportedError):
+            return "este disco não tem Lixeira"
         default:
             return "erro \(error.code) (\(error.domain))"
         }

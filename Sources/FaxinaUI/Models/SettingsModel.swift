@@ -42,6 +42,18 @@ public final class SettingsModel {
         }
     }
 
+    public func addFileRoots(_ urls: [URL]) {
+        change { settings in
+            for path in urls.map(\.standardizedFileURL.path) where !settings.fileRoots.contains(path) {
+                settings.fileRoots.append(path)
+            }
+        }
+    }
+
+    public func removeFileRoot(_ path: String) {
+        change { $0.fileRoots.removeAll { $0 == path } }
+    }
+
     public func addProtected(_ urls: [URL]) {
         change { settings in
             for path in urls.map(\.standardizedFileURL.path) where !settings.protectedPaths.contains(path) {
@@ -69,7 +81,7 @@ public final class SettingsModel {
         edit(&next)
         guard next != previous else { return }
         guard !isLocked() else {
-            errorMessage = "Espere a limpeza terminar para mudar os ajustes."
+            errorMessage = "Espere terminar o que está em andamento para mudar os ajustes."
             return
         }
         do {

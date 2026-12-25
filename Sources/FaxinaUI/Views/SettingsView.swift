@@ -14,6 +14,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     FolderCards(model: state.settings)
+                    FileRootsCard(model: state.settings)
                     idleDays(settings.idleDays)
                     firstRun
                     note

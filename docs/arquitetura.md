@@ -26,7 +26,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | Pasta | Responsabilidade | Situação |
 |---|---|---|
 | `Model/` | regra, item candidato, plano | pronto |
-| `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento |
+| `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento e arquivos grandes |
 | `Measure/` | tamanho real no APFS | pronto |
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
@@ -39,9 +39,9 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Sources/FaxinaUI` | modelos de estado, tema e telas |
 | `Sources/FaxinaApp` | só a entrada do app |
 
-O app **não tem caminho próprio de remoção**: entrega ao `Applier` o plano reduzido ao que foi marcado, mostra o que ele devolve e só então manda aplicar. A confirmação é um botão que não responde ao Enter. Se a configuração mudar entre a conferência e a confirmação, nada é removido; durante a limpeza, os ajustes não mudam pelo app (uma edição feita por fora só vale na próxima).
+O app **não tem caminho próprio de remoção**: na limpeza de projetos, entrega ao `Applier` o plano reduzido ao que foi marcado, mostra o que ele devolve e só então manda aplicar. A confirmação é um botão que não responde ao Enter. Se a configuração mudar entre a conferência e a confirmação, nada é removido; durante a limpeza, os ajustes não mudam pelo app (uma edição feita por fora só vale na próxima).
 
-O app grava `roots`, `protectedPaths` e `idleDays` em `~/.faxina/config.json`: troca só o que mudou, guarda uma cópia anterior em `config.json.bak`, não sobrescreve arquivo quebrado, link ou alteração feita por fora, e tirar uma pasta protegida pede confirmação.
+O app grava `roots`, `fileRoots`, `protectedPaths` e `idleDays` em `~/.faxina/config.json`: troca só o que mudou, guarda uma cópia anterior em `config.json.bak`, não sobrescreve arquivo quebrado, link ou alteração feita por fora, e tirar uma pasta protegida pede confirmação.
 
 `scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
 
@@ -59,6 +59,15 @@ O plano é um arquivo que qualquer um pode editar, então o `apply` só o usa pa
 6. Apagar de vez só o que tem como recriar. O resto vai para a Lixeira.
 
 Depois da confirmação, todos os itens são refeitos, e só se age no que continua sendo a mesma pasta. Os itens 3 a 5 são conferidos ainda uma vez, logo antes de cada remoção. A remoção é feita a partir de pastas já abertas, sem seguir links, para que uma troca no meio não a desvie. Cada tentativa é gravada no histórico antes de começar; sem histórico, nada é removido.
+
+### Arquivos pessoais
+
+Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, `FileScanner` e `FileTrasher`, que **só sabe mover para a Lixeira**. Nada vem marcado.
+
+- Só procura nas pastas de `fileRoots`, vazias por padrão, dentro da pasta pessoal ou num disco externo.
+- Não lê pastas protegidas, `~/Library`, pastas ocultas, pacotes (biblioteca do Fotos, apps, projetos de vídeo), repositórios Git nem pastas de dependências. Ignora o que só está no iCloud, para não baixar nada.
+- Logo antes de mover cada arquivo, confere de novo: pastas permitidas e protegidas, nenhum link no caminho, mesmo arquivo, tamanho e data da varredura, e nenhum processo com ele aberto. O arquivo é conferido mais uma vez depois de gravar o histórico. A Lixeira do sistema só aceita um caminho, então resta um intervalo mínimo em que outro programa pode trocá-lo; se isso acontecer, o resultado avisa.
+- "Sem abrir há" vem do Spotlight. Sem esse dado, ou se o arquivo foi alterado depois, a tela diz "alterado há".
 
 A Lixeira não libera espaço até ser esvaziada, e o app precisa dizer isso.
 
