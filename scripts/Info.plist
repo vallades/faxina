@@ -25,16 +25,16 @@
 	<key>LSMultipleInstancesProhibited</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>A Faxina procura dependências de projetos parados nas pastas que você escolher.</string>
+	<string>A Faxina procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>A Faxina procura dependências de projetos parados nas pastas que você escolher.</string>
+	<string>A Faxina procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>A Faxina procura dependências de projetos parados nas pastas que você escolher.</string>
+	<string>A Faxina mostra os arquivos baixados quando você pede, e procura projetos e arquivos nas pastas que você escolher.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>A Faxina procura dependências de projetos parados nas pastas que você escolher.</string>
+	<string>A Faxina mede a Lixeira dos discos quando você pede, e procura projetos e arquivos nas pastas que você escolher.</string>
 </dict>
 </plist>

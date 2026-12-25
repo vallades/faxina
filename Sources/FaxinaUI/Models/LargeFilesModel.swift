@@ -70,12 +70,17 @@ public final class LargeFilesModel: FileMoveModel {
     }
 
     /// Downloads is looked at only from its own screen, when asked.
-    override func scope(_ config: Config) -> Config {
+    override func scope(_ config: Config) throws -> Config {
         switch place {
         case .chosenFolders: config
-        case .downloads: config.lookingForFiles(in: environment.home.appendingPathComponent("Downloads"))
+        case .downloads: try config.lookingForFiles(in: downloads, home: environment.home)
         }
     }
+
+    private var downloads: URL { environment.home.appendingPathComponent("Downloads") }
+
+    /// Where Downloads really is, when it is a link.
+    var downloadsPath: String { downloads.resolvingSymlinksInPath().path }
 
     override var hasResults: Bool { result != nil }
 

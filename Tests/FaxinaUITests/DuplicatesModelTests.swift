@@ -222,6 +222,39 @@ import Testing
         #expect(state.files.lastCopies == [last.path])
     }
 
+    /// No screen but Duplicates knows the groups, and the warning must not depend on it.
+    @Test func warnsWhenTheCopiesLeaveOneByOneThroughTheList() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let content = String(repeating: "x", count: 60_000_000)
+        for name in ["a.mov", "b.mov", "c.mov"] { try box.file("home/Docs/" + name, content) }
+        let state = AppState(environment: box.environment)
+        await state.duplicates.scan()
+        await state.files.scan()
+        func ask(_ name: String) async throws {
+            let file = try #require(state.files.result?.files.first { $0.path.hasSuffix(name) })
+            state.files.set(file, selected: true)
+            await state.files.review()
+        }
+
+        try await ask("a.mov")
+        #expect(state.files.lastCopies.isEmpty)
+        await state.files.confirm()
+        state.files.backToResults()
+
+        // Same path, other content: no longer a copy.
+        try box.file("home/Docs/c.mov", String(repeating: "y", count: 60_000_000))
+        try await ask("b.mov")
+        #expect(state.files.lastCopies == [box.url("home/Docs/b.mov").path])
+        state.files.cancel()
+
+        // A copy found later counts.
+        try box.file("home/Docs/d.mov", content)
+        await state.duplicates.scan()
+        await state.files.review()
+        #expect(state.files.lastCopies.isEmpty)
+    }
+
     @Test func anotherScreenOnlyDropsTheChoicesItTouched() async throws {
         let box = try Sandbox()
         defer { box.remove() }
@@ -230,13 +263,13 @@ import Testing
         let group = try #require(model.result?.groups.first)
         model.set(group, selected: true)
 
-        model.note(gone: ["/elsewhere/other.mov"], left: [])
+        model.note(gone: ["/elsewhere/other.mov"])
         #expect(model.selectedGroups.count == 1 && !model.hasMoved)
 
         await model.review()
-        model.note(gone: ["/elsewhere/other.mov"], left: [])
+        model.note(gone: ["/elsewhere/other.mov"])
         guard case .confirming = model.phase else { Issue.record("still asking"); return }
-        model.note(gone: [group.files[0].path], left: [])
+        model.note(gone: [group.files[0].path])
         #expect(model.phase == .results && model.errorMessage != nil)
         #expect(model.selectedGroups.isEmpty && model.hasMoved)
     }
@@ -251,8 +284,8 @@ import Testing
         let gone = box.url("home/Docs/a.mov").path
 
         let search = Task { await model.scan() }
-        while model.phase != .scanning { await Task.yield() }
-        model.note(gone: [gone], left: [])
+        while model.phase == .idle { await Task.yield() }
+        model.note(gone: [gone])
         await search.value
 
         #expect(model.result?.files.map(\.path) == [box.url("home/Docs/b.mov").path])

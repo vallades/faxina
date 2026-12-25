@@ -18,12 +18,7 @@ struct FileResultsView: View {
             filters
             notes
             if files.isEmpty {
-                EmptyState(
-                    art: .nothing, title: "Nada com estes filtros",
-                    detail: model.place == .downloads
-                        ? "Mude os filtros para ver outros arquivos."
-                        : "Mude os filtros ou escolha outras pastas nos Ajustes."
-                ) {}
+                EmptyState(art: .nothing, title: empty.title, detail: empty.detail) {}
             } else {
                 list(files)
             }
@@ -31,6 +26,17 @@ struct FileResultsView: View {
         }
         .padding(24)
         .quickLookPreview($preview)
+    }
+
+    private var empty: (title: String, detail: String) {
+        let other = model.place == .downloads ? "" : " Dá para escolher outras pastas nos Ajustes."
+        guard let result = model.result, result.files.isEmpty else {
+            return ("Nada com estes filtros", "Mude os filtros para ver outros arquivos." + other)
+        }
+        if !result.refusedRoots.isEmpty || !result.unreadable.isEmpty {
+            return ("Nada para mostrar", "Uma parte não pôde ser verificada. Veja o motivo acima." + other)
+        }
+        return ("Nada encontrado", "Nenhum arquivo com \(model.sizes[0].title.lowercasedFirst)." + other)
     }
 
     private var kinds: some View {
@@ -128,6 +134,10 @@ struct FileResultsView: View {
         }
         .card(padding: 14)
     }
+}
+
+extension String {
+    fileprivate var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
 
 extension LargeFilesModel.MinimumSize {

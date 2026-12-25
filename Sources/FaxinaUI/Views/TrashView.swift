@@ -47,7 +47,7 @@ struct TrashView: View {
 
     private func results(_ found: [TrashSummary], _ date: Date) -> some View {
         let total = found.reduce(0) { $0 + $1.size }
-        let unreadable = found.contains { $0.content == .unreadable }
+        let denied = found.contains { $0.content == .denied }
         let complete = found.allSatisfy { if case .read(_, _, false) = $0.content { true } else { false } }
         return VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
@@ -57,7 +57,7 @@ struct TrashView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(found) { row($0) }
-                    if unreadable {
+                    if denied {
                         FullDiskAccessNote(text: Self.accessText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .card(padding: 16)
@@ -117,8 +117,9 @@ struct TrashView: View {
         case .read(_, let items, let incomplete):
             (items == 1 ? "1 item" : "\(items) itens")
                 + (incomplete ? ". Parte não pôde ser lida, então pode haver mais." : "")
-        case .protected: "Está numa pasta protegida, então não foi lida."
-        case .unreadable: "O macOS não deixou ler."
+        case .protected: "Está protegida, ou guarda algo protegido, então não foi lida."
+        case .denied: "O macOS não deixou ler."
+        case .unreadable: "Não foi possível ler."
         }
     }
 }

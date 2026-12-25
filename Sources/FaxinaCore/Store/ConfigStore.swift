@@ -7,6 +7,7 @@ public enum ConfigError: Error, Equatable, Sendable, LocalizedError {
     case invalidValue(String)
     case dangerousRoot(String)
     case dangerousFileRoot(String)
+    case misleadingFolder(String)
 
     public var errorDescription: String? {
         switch self {
@@ -21,6 +22,8 @@ public enum ConfigError: Error, Equatable, Sendable, LocalizedError {
         case .dangerousRoot(let path):
             return "Raiz não permitida: \(path). Não use /, a sua pasta pessoal nem uma pasta que a contenha; "
                 + "escolha uma pasta de projetos."
+        case .misleadingFolder(let path):
+            return "\(path) é um link para a pasta pessoal inteira ou para uma pasta do sistema. Nada foi verificado."
         case .dangerousFileRoot(let path):
             return "Pasta não permitida: \(path). Escolha a sua pasta pessoal, uma pasta dentro dela "
                 + "(fora de Library) ou um disco externo."

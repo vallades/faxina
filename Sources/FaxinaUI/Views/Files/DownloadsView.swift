@@ -1,3 +1,4 @@
+import FaxinaCore
 import SwiftUI
 
 struct DownloadsView: View {
@@ -11,7 +12,7 @@ struct DownloadsView: View {
                 settings: state.settings, title: "Downloads",
                 subtitle: "Mostra os arquivos de mais de 1 MB que você baixou e talvez não use mais. "
                     + "Nada vem marcado e nada é apagado de vez.",
-                icon: "arrow.down.circle", tint: Theme.amber, folder: "~/Downloads",
+                icon: "arrow.down.circle", tint: Theme.amber, folder: DisplayText.path(state.downloads.downloadsPath),
                 scan: { await state.downloads.scan() }
             ) {}
         } results: {

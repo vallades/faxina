@@ -32,9 +32,8 @@ struct FileConfirmationView: View {
             let last = model.lastCopies
             if !last.isEmpty {
                 Label(
-                    last.count == 1
-                        ? "\(DisplayText.path(last[0])) é a última cópia que a Faxina conferiu: outras já foram para a Lixeira."
-                        : "\(last.count) destes arquivos são as últimas cópias que a Faxina conferiu: outras já foram para a Lixeira.",
+                    "Pelo que a Faxina conferiu, não sobra nenhuma cópia de "
+                        + (last.count == 1 ? DisplayText.path(last[0]) : "\(last.count) destes arquivos") + ".",
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .font(.system(size: 12, weight: .semibold))

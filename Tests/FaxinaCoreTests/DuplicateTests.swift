@@ -194,8 +194,8 @@ private func names(_ files: [FoundFile]) -> [String] { files.map { ($0.path as N
     }
 
     @Test func theHomeDiskIsLocal() {
-        #expect(FileExclusions.isLocal(NSHomeDirectory()))
-        #expect(!FileExclusions.isLocal("/nothing/here"))
+        #expect(FileExclusions.isLocal(NSHomeDirectory()) == true)
+        #expect(FileExclusions.isLocal("/nothing/here") == nil)
     }
 }
 

@@ -70,7 +70,7 @@ Não dá para recriar um arquivo pessoal, então ele segue um caminho separado, 
 - Logo antes de mover cada arquivo, confere de novo: pastas permitidas e protegidas, nenhum link no caminho, mesmo arquivo, tamanho e data da varredura, e nenhum processo com ele aberto. O arquivo é conferido mais uma vez depois de gravar o histórico. A Lixeira do sistema só aceita um caminho, então resta um intervalo mínimo em que outro programa pode trocá-lo; se isso acontecer, o resultado avisa.
 - Duplicados (`DuplicateFinder`): mesmo tamanho, depois o começo e o fim, depois o conteúdo inteiro. Arquivo que não dá para ler, muda durante a leitura ou guarda conteúdo fora dos dados (resource fork) fica de fora.
 - Uma cópia só é movida junto com a indicação de qual fica. Logo antes, o motor confere se a que fica continua no lugar, fora das pastas excluídas e fora da lista do que vai, e compara as duas byte a byte. Assim um grupo nunca some inteiro. A conferência de uso por outro programa vem depois da comparação, que pode demorar.
-- Só uma tela remove por vez. O que saiu por uma deixa de aparecer na outra, e a confirmação avisa quando não sobraria nenhuma cópia de um duplicado já removido. Esse aviso vale até o app ser fechado.
+- Só uma tela remove por vez. O que saiu por uma deixa de aparecer na outra, e a confirmação avisa quando não sobraria nenhuma das cópias que a tela Duplicados comparou. Esse aviso vale até o app ser fechado.
 - A comparação é só do conteúdo: etiquetas e comentários do Finder não contam.
 - Clones e hard links da cópia que fica não são movidos: já dividem o mesmo espaço.
 - "Sem abrir há" vem do Spotlight. Sem esse dado, ou se o arquivo foi alterado depois, a tela diz "alterado há".

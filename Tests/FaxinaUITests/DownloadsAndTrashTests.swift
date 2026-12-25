@@ -71,34 +71,43 @@ import Testing
         #expect(review.items.count == 2)
     }
 
-    @Test func aLinkToTheSystemIsRefused() async throws {
+    @Test(arguments: ["home/Library", "home", "elsewhere"])
+    func aMisleadingLinkIsRefused(_ target: String) async throws {
         let box = try sandbox()
         defer { box.remove() }
         try FileManager.default.removeItem(at: box.url("home/Downloads"))
+        try box.file("elsewhere/x.mov")
         try box.file("home/Library/x.mov", String(repeating: "x", count: 100_000))
         try FileManager.default.createSymbolicLink(
-            at: box.url("home/Downloads"), withDestinationURL: box.url("home/Library"))
+            at: box.url("home/Downloads"), withDestinationURL: box.url(target))
         let model = model(box)
         await model.scan()
-        #expect(model.result == nil && model.errorMessage != nil)
+        #expect(model.result == nil && model.errorMessage?.contains("é um link") == true)
     }
 
     @Test func everyFileScreenHearsWhatAnotherMoved() async throws {
         let box = try sandbox()
         defer { box.remove() }
-        for name in ["one", "two"] { try box.file("home/Downloads/\(name).mov", String(repeating: name, count: 500_000)) }
+        for name in ["one", "two"] { try box.file("home/Downloads/\(name).mov", String(repeating: "x", count: 1_500_000)) }
+        try box.file("home/Docs/three.mov", String(repeating: "x", count: 1_500_000))
         let state = AppState(environment: box.environment)
         await state.downloads.scan()
         #expect(state.downloads.result?.files.count == 2)
-        let gone = box.url("home/Downloads/one.mov").path
-        let last = box.url("home/Downloads/two.mov").path
+        await state.duplicates.scan(for: box.url("home/Downloads/one.mov"))
+        let group = try #require(state.duplicates.result?.groups.first)
+        #expect(group.files.count == 2)
 
-        state.duplicates.onMoved([gone], [[last]])
+        state.duplicates.set(group, selected: true)
+        await state.duplicates.review()
+        await state.duplicates.confirm()
+        #expect(!box.exists("home/Docs/three.mov"))
 
-        #expect(state.downloads.result?.files.map(\.path) == [last])
-        for file in state.downloads.result?.files ?? [] { state.downloads.set(file, selected: true) }
+        let one = try #require(state.downloads.result?.files.first { $0.path.hasSuffix("one.mov") })
+        state.downloads.set(one, selected: true)
         await state.downloads.review()
-        #expect(state.downloads.lastCopies == [last])
+        #expect(state.downloads.lastCopies == [one.path])
+        await state.downloads.confirm()
+        #expect(state.duplicates.isBlocked() == false)
     }
 
     @Test func theTrashIsOnlyMeasured() async throws {
@@ -112,5 +121,12 @@ import Testing
         #expect(box.exists("home/.Trash/old.mov"))
         model.reset()
         #expect(model.phase == .idle)
+
+        // Given up while measuring.
+        let run = Task { await model.scan() }
+        while model.phase == .idle { await Task.yield() }
+        model.reset()
+        await run.value
+        #expect(model.phase == .idle && model.errorMessage == nil)
     }
 }
