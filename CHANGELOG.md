@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Lixo e caches**: encontra os caches de navegadores e de apps instalados. O cache de navegador que a Faxina conhece é apagado de vez, porque o navegador cria de novo; os outros vêm desmarcados e vão para a Lixeira. Se o app estiver aberto, o cache fica como está, e um botão pede para ele fechar.
 - Tela **Início**: espaço livre, o que ocupa o disco por categoria e atalhos para cada busca. O app passa a abrir nela.
 - Tela **Mapa do disco**: blocos proporcionais ao tamanho das pastas da sua pasta pessoal e dos Aplicativos. Só mede; pastas protegidas aparecem como não lidas.
 - Tela **Downloads**: lista os arquivos de mais de 1 MB da pasta Downloads, com filtros, e move para a Lixeira só o que você marcar e confirmar.

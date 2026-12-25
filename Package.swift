@@ -15,7 +15,7 @@ let package = Package(
     targets: [
         .target(
             name: "FaxinaCore",
-            resources: [.copy("Resources/default.json")]
+            resources: [.copy("Resources/default.json"), .copy("Resources/caches.json")]
         ),
         .executableTarget(
             name: "faxina",
