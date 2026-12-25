@@ -15,6 +15,8 @@ struct LFSRepository {
         "LC_ALL": "C",
         "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never",
         "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh",
+        // Away from a terminal, the simulation would name only one of the files.
+        "GIT_LFS_FORCE_PROGRESS": "1",
         // These win over the repository's own, for every Git that runs below this one.
         "GIT_CONFIG_COUNT": "7",
         "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null",
@@ -198,17 +200,28 @@ struct LFSRepository {
         let output = try run(
             program, ["prune", "--dry-run", "--verbose", "--no-verify-remote", "--no-verify-unreachable"],
             limit: .simulation)
-        return Self.objects(output)
+        guard let ids = Self.objects(output) else {
+            throw ToolError("a simulação do Git LFS não listou todos os arquivos")
+        }
+        return ids
     }
 
-    /// Lines such as ` * <64 hexadecimal digits> (3.0 MB)`.
-    static func objects(_ output: String) -> [String] {
-        output.split(whereSeparator: \.isNewline).compactMap { line in
+    /// Lines such as ` * <64 hexadecimal digits> (3.0 MB)`, some of them repeated. `nil`
+    /// when they are not as many as the summary says: `5 local objects, 1 retained, done.`
+    static func objects(_ output: String) -> [String]? {
+        let lines = output.split(whereSeparator: \.isNewline)
+        guard let summary = lines.last(where: { $0.contains(" local object") && $0.hasSuffix("done.") }) else { return nil }
+        let counts = summary.split(separator: ",").map { $0.split(separator: " ") }
+        guard counts.count == 3, counts[0].count == 3, counts[1].count == 2, counts[1][1] == "retained",
+            let local = Int(counts[0][0]), let retained = Int(counts[1][0])
+        else { return nil }
+        let ids = Set(lines.compactMap { line -> String? in
             let words = line.split(separator: " ")
             guard words.count >= 2, words[0] == "*", words[1].utf8.count == 64,
                 words[1].utf8.allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) })
             else { return nil }
             return String(words[1])
-        }
+        })
+        return ids.count == local - retained ? ids.sorted() : nil
     }
 }

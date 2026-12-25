@@ -612,8 +612,8 @@ private final class LFSServer {
         try #require(result.status == 0, "\(arguments) \(String(decoding: result.stderr, as: UTF8.self))")
     }
 
-    /// Two versions of a file, both on the server; only the last one is in use.
-    private func repository(_ box: FileSandbox, _ name: String = "home/code/app") throws -> LFSServer {
+    /// Versions of a file, all on the server; only the last one is in use.
+    private func repository(_ box: FileSandbox, _ name: String = "home/code/app", versions: UInt8 = 2) throws -> LFSServer {
         try box.folder("server")
         let server = try LFSServer(folder: box.path("server"))
         try box.folder("prefix/bin")
@@ -627,7 +627,7 @@ private final class LFSServer {
         try git(box, name + "-server.git", "init", "-q", "--bare")
         try git(box, name, "init", "-q", "-b", "main")
         try git(box, name, "lfs", "track", "*.bin")
-        for version in [UInt8(1), 2] {
+        for version in 1...versions {
             try box.file(name + "/a.bin", kilobytes: 1000 + Int(version), byte: version)
             try git(box, name, "add", "-A")
             try git(box, name, "commit", "-q", "-m", "version")
@@ -661,6 +661,32 @@ private final class LFSServer {
         #expect(results.map(\.outcome) == [.cleaned] && (results.first?.freed ?? 0) >= Int64(1004 * 1024))
         #expect(objects(box) == 1 && box.exists("home/code/app/a.bin"))
         #expect(try scanner.scan().items.isEmpty)
+    }
+
+    /// Without a terminal, Git LFS names only one of the files.
+    @Test(.enabled(if: lfsProgram != nil)) func everyOldFileIsConfirmed() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let server = try repository(box, versions: 7)
+        defer { withExtendedLifetime(server) {} }
+        let scanner = box.toolScanner(roots: ["home/code"])
+        let items = try scanner.scan().items
+        let item = try #require(items.first)
+        #expect(item.removals.count == 6 && Set(item.removals).count == 6)
+        #expect((item.size ?? 0) >= Int64(6 * 1001 * 1024) && (item.size ?? 0) <= Int64(6 * 1012 * 1024))
+        #expect(try scanner.scan().items == items)
+
+        let cleaner = box.toolCleaner(scanner)
+        let review = try cleaner.review(items)
+        // A shorter list than the one of now does not run.
+        var partial = review
+        partial.items[0].removals.removeLast()
+        #expect(try cleaner.apply(partial).map(\.outcome) == [.refused("Fica como está: mudou desde a conferência.")])
+        #expect(objects(box) == 7)
+
+        let results = try cleaner.apply(review)
+        #expect(results.map(\.outcome) == [.cleaned] && objects(box) == 1)
+        #expect((results.first?.freed ?? 0) >= item.size ?? 0)
     }
 
     /// Git LFS takes any folder for a server that has everything.
@@ -876,7 +902,16 @@ private final class LFSServer {
 
     @Test func readsTheObjectsOfTheSimulation() {
         let id = String(repeating: "a1", count: 32)
-        #expect(LFSRepository.objects("2 local objects, 1 retained, done.\n * \(id) (3.0 MB), done.\n * abc (1 B)\n") == [id])
+        let one = " * \(id) (3.0 MB)"
+        let other = one.replacingOccurrences(of: "a1", with: "b2")
+        let progress = "1 local object, 0 retained  \r3 local objects, 0 retained  \r3 local objects, 1 retained, done.\n"
+        #expect(LFSRepository.objects("2 local objects, 1 retained, done.\n\(one), done.\n * abc (1 B)\n") == [id])
+        #expect(LFSRepository.objects(progress + "\(one)   \r\n\(other)   \r\n\(other), done.\n")?.count == 2)
+        #expect(LFSRepository.objects("1 local object, 1 retained, done.\n") == [])
+        // Not everything was listed, or it is not understood.
+        for output in [progress + one + ", done.\n", one, "", "3 local objects, done.\n", "x local objects, 1 retained, done."] {
+            #expect(LFSRepository.objects(output) == nil, "\(output)")
+        }
     }
 
     @Test(arguments: [
