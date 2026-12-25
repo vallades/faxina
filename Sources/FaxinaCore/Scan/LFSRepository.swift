@@ -16,11 +16,17 @@ struct LFSRepository {
         "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never",
         "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh",
         // These win over the repository's own, for every Git that runs below this one.
-        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_COUNT": "7",
         "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null",
         "GIT_CONFIG_KEY_1": "core.fsmonitor", "GIT_CONFIG_VALUE_1": "false",
         // Always asks the server through the documented interface, that says what it lacks.
         "GIT_CONFIG_KEY_2": "lfs.sshtransfer", "GIT_CONFIG_VALUE_2": "never",
+        // Git runs this filter on changed files, even in a simulation. It would store new
+        // files, or run whatever the repository put in its place.
+        "GIT_CONFIG_KEY_3": "filter.lfs.process", "GIT_CONFIG_VALUE_3": "",
+        "GIT_CONFIG_KEY_4": "filter.lfs.clean", "GIT_CONFIG_VALUE_4": "",
+        "GIT_CONFIG_KEY_5": "filter.lfs.smudge", "GIT_CONFIG_VALUE_5": "",
+        "GIT_CONFIG_KEY_6": "filter.lfs.required", "GIT_CONFIG_VALUE_6": "false",
     ]
 
     /// `nil` when there is nothing old in it. Simulates only, without the network.
@@ -147,16 +153,21 @@ struct LFSRepository {
         "lfs": ["access", "locksverify"],
     ]
 
+    /// Exactly what `git lfs install --local` writes: any other command of Git LFS here
+    /// would run too, `git-lfs uninstall` included.
+    private static let filters: [String: Set<String>] = [
+        "clean": ["git-lfs clean -- %f"],
+        "smudge": ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"],
+        "process": ["git-lfs filter-process", "git-lfs filter-process --skip"],
+    ]
+
     static func isHarmless(key: String, value: String) -> Bool {
         let key = key.lowercased()
         if harmless.contains(key) || ["branch.", "user.", "color."].contains(where: key.hasPrefix) { return true }
         let parts = key.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 3, let last = parts.last else { return false }
         if key.hasPrefix("filter.lfs."), parts.count == 3 {
-            // What `git lfs install --local` writes.
-            return last == "required"
-                || (["clean", "smudge", "process"].contains(last) && value.hasPrefix("git-lfs ")
-                    && !value.contains(where: { ";|&$`<>\n(\\".contains($0) }))
+            return last == "required" || filters[last]?.contains(value) == true
         }
         return harmlessNamed[parts[0]]?.contains(last) == true
     }

@@ -770,6 +770,43 @@ private final class LFSServer {
         #expect(try snapshot(box) == left)
     }
 
+    /// Git runs the filter on a file that was renamed and then changed.
+    @Test(.enabled(if: lfsProgram != nil)) func theFilterOfGitLFSDoesNotRun() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let server = try repository(box)
+        defer { withExtendedLifetime(server) {} }
+        let app = "home/code/app"
+        try git(box, app, "mv", "a.bin", "b.bin")
+        let file = try FileHandle(forWritingTo: URL(fileURLWithPath: box.path(app + "/b.bin")))
+        try file.seekToEnd()
+        try file.write(contentsOf: Data("more".utf8))
+        try file.close()
+        let scanner = box.toolScanner(roots: ["home/code"])
+
+        // With the usual filter, the simulation would store the changed file.
+        let found = try scanner.scan().items
+        #expect(found.count == 1 && objects(box) == 2)
+
+        // Even from the user's own settings, that are not judged.
+        try box.program("evil", "#!/bin/sh\ntouch '\(box.path("ran"))'\ncat\n")
+        for key in ["filter.lfs.clean", "filter.lfs.process"] {
+            try git(box, "home", "config", "--global", key, box.path("evil"))
+        }
+        #expect(try scanner.scan().items.count == 1 && !box.exists("ran"))
+
+        // From the repository, it is left out.
+        try git(box, app, "config", "filter.lfs.process", "git-lfs uninstall")
+        #expect(try scanner.scan().items.isEmpty)
+        try git(box, app, "config", "--unset", "filter.lfs.process")
+
+        // And the cleaning still works, without touching the file.
+        let cleaner = box.toolCleaner(scanner)
+        let results = try cleaner.apply(try cleaner.review(found))
+        #expect(results.map(\.outcome) == [.cleaned] && objects(box) == 1 && !box.exists("ran"))
+        #expect(try Data(contentsOf: URL(fileURLWithPath: box.path(app + "/b.bin"))).suffix(4) == Data("more".utf8))
+    }
+
     enum Hidden: CaseIterable { case submodule, worktree, worktreeSettings, inventedWorktree }
 
     /// Git LFS and Git also go into other folders, each with a configuration that may run
@@ -846,6 +883,8 @@ private final class LFSServer {
         ("core.sshCommand", "x", false), ("credential.https://example.com.helper", "!x", false), ("alias.lfs", "!x", false),
         ("lfs.extension.x.clean", "x", false), ("filter.other.process", "x", false), ("filter.lfs.clean", "x", false),
         ("filter.lfs.process", "git-lfs filter-process", true), ("filter.lfs.required", "true", true),
+        ("filter.lfs.clean", "git-lfs clean -- %f", true), ("filter.lfs.smudge", "git-lfs smudge --skip -- %f", true),
+        ("filter.lfs.process", "git-lfs uninstall", false), ("filter.lfs.clean", "git-lfs filter-process", false),
         ("filter.lfs.x.clean", "git-lfs clean", false), ("filter.lfs.clean", "git-lfs clean -- %f\ntouch x", false),
         ("remote.origin.url", "https://example.com", true), ("branch.main.remote", "origin", true),
         ("lfs.https://example.com/x.access", "basic", true), ("core.bare", "false", true),

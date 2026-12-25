@@ -20,7 +20,8 @@ enum ProcessRunner {
 
     /// Errors from launching the program are passed on as they are. At the deadline the
     /// program and the ones it started are asked to end, and killed `grace` seconds later.
-    /// One that it leaves running after ending well is not waited for.
+    /// One that it leaves running after ending well is not waited for: do not use this with
+    /// a program whose answer comes from another that outlives it.
     static func run(
         executableURL: URL, arguments: [String], environment: [String: String],
         directory: URL? = nil, timeout: TimeInterval, grace: TimeInterval = 0
