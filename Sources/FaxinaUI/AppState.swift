@@ -46,14 +46,19 @@ public final class AppState {
         cleanup.isBlocked = { [weak self] in self?.isActing == true }
         cleanup.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         junk.isBlocked = { [weak self] in self?.isActing == true }
-        junk.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         let known = KnownCopies()
+        junk.known = known
+        junk.onCleaned = { [weak self] gone in
+            self?.disk.noteRemoval()
+            self?.movers.forEach { $0.note(gone: gone) }
+        }
         for mover in movers {
             mover.isBlocked = { [weak self] in self?.isActing == true }
             mover.known = known
             mover.onMoved = { [weak self, weak mover] gone in
                 guard let self else { return }
                 disk.noteRemoval()
+                junk.note(gone: gone)
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }

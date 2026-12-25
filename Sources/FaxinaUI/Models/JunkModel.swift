@@ -2,7 +2,7 @@ import FaxinaCore
 import Foundation
 import Observation
 
-/// The caches of apps: look, choose, check again, confirm, clean.
+/// What apps leave behind, that is caches, old logs and old installers: look, choose, check again, confirm, clean.
 ///
 /// It has no way of its own to remove anything, nor to force an app to close.
 @MainActor @Observable
@@ -11,17 +11,17 @@ public final class JunkModel {
         case idle
         case scanning
         case results
-        /// The chosen caches are being checked again, before asking.
+        /// The chosen items are being checked again, before asking.
         case checking
-        case confirming(CacheReview)
-        case cleaning(CacheReview)
-        /// `stoppedEarly`: some confirmed caches were not reached.
-        case done(CacheReview, [CacheResult], stoppedEarly: Bool)
+        case confirming(JunkReview)
+        case cleaning(JunkReview)
+        /// `stoppedEarly`: some confirmed items were not reached.
+        case done(JunkReview, JunkResults, stoppedEarly: Bool)
     }
 
     public private(set) var phase: Phase = .idle
-    public private(set) var found: CacheScanResult?
-    /// Paths of the chosen caches, open apps included: they count again once closed.
+    public private(set) var found: JunkScanResult?
+    /// Paths of the chosen caches, folders of logs and installers, open apps included: they count again once closed.
     private var selection: Set<String> = []
     /// Paths of the caches whose app is open.
     public private(set) var open: Set<String> = []
@@ -37,15 +37,21 @@ public final class JunkModel {
 
     /// Something else is being removed: only one screen acts at a time.
     var isBlocked: () -> Bool = { false }
-    var onCleaned: () -> Void = {}
+    /// The files and folders that left their place.
+    var onCleaned: (_ gone: Set<String>) -> Void = { _ in }
+    /// Copies that other screens compared.
+    var known = KnownCopies()
+    /// Of the installers being confirmed, the ones that would leave no copy of a content
+    /// that had more than one.
+    private(set) var lastCopies: [String] = []
     /// How long an app may take to close, and to finish writing after that.
     var patience = Duration.seconds(20)
     var settling = Duration.seconds(1)
 
     private let environment: AppEnvironment
-    private var cleaner: CacheCleaner?
+    private var cleaner: JunkCleaner?
     private var stopScan: (() -> Void)?
-    private var cleaning: Task<[CacheResult], any Error>?
+    private var cleaning: Task<JunkResults, Never>?
     /// Changes whenever what is running stops mattering.
     private var generation = 0
 
@@ -73,16 +79,17 @@ public final class JunkModel {
         open = []
         stale = []
         do {
-            let scanner = try scanner()
+            let scanner = try JunkScanner(
+                config: environment.scanConfig(), home: environment.home, applications: applications)
             let report = reporter(run)
             let task = Task.detached { try scanner.scan(progress: report) }
             stopScan = { task.cancel() }
             let result = try await task.value
             guard run == generation else { return }
             found = result
-            open = Set(result.items.filter(isOpen).map(\.path))
+            open = Set(result.caches.items.filter(isOpen).map(\.path))
             // Only what the app surely creates again comes chosen.
-            selection = Set(result.items.filter { $0.action == .delete && !open.contains($0.path) }.map(\.path))
+            selection = Set(result.caches.items.filter { $0.action == .delete && !open.contains($0.path) }.map(\.path))
             phase = .results
         } catch {
             guard run == generation else { return }
@@ -104,12 +111,12 @@ public final class JunkModel {
     /// measured again: apps write on the way out.
     public func refreshOpen() async {
         guard case .results = phase, let found else { return }
-        let now = Set(found.items.filter(isOpen).map(\.path))
+        let now = Set(found.caches.items.filter(isOpen).map(\.path))
         if now != open {
             stale.formUnion(open.subtracting(now))
             open = now
         }
-        for item in found.items where stale.contains(item.path) && !now.contains(item.path) {
+        for item in found.caches.items where stale.contains(item.path) && !now.contains(item.path) {
             guard waiting.insert(item.path).inserted else { continue }
             await measureAgain(item)
             waiting.remove(item.path)
@@ -133,7 +140,7 @@ public final class JunkModel {
             errorMessage = "\(DisplayText.printable(item.name)) continua aberto. Veja se ele está perguntando algo."
             return
         }
-        guard found?.items.contains(where: { $0.path == item.path }) == true else { return }
+        guard found?.caches.items.contains(where: { $0.path == item.path }) == true else { return }
         open.remove(item.path)
         stale.insert(item.path)
         // Whoever closes an app here wants its cache gone.
@@ -147,13 +154,13 @@ public final class JunkModel {
         do {
             let scanner = try scanner()
             let again = try await Task.detached { try scanner.refresh(item) }.value
-            guard case .results = phase, let index = found?.items.firstIndex(where: { $0.path == item.path }) else { return }
+            guard case .results = phase, let index = found?.caches.items.firstIndex(where: { $0.path == item.path }) else { return }
             stale.remove(item.path)
             if let again {
                 // A whole new scan may have finished first.
-                if again.seenAt > found?.items[index].seenAt ?? .distantPast { found?.items[index] = again }
+                if again.seenAt > found?.caches.items[index].seenAt ?? .distantPast { found?.caches.items[index] = again }
             } else {
-                found?.items.remove(at: index)
+                found?.caches.items.remove(at: index)
                 selection.remove(item.path)
             }
         } catch {
@@ -179,26 +186,51 @@ public final class JunkModel {
         if selected { selection.formUnion(paths) } else { selection.subtract(paths) }
     }
 
-    public var selectedItems: [CacheItem] { found?.items.filter(isSelected) ?? [] }
+    public var selectedItems: [CacheItem] { found?.caches.items.filter(isSelected) ?? [] }
+
+    /// Of a folder of logs or of an installer.
+    func isSelected(_ id: String) -> Bool { selection.contains(id) }
+
+    func set(_ id: String, selected: Bool) {
+        guard case .results = phase else { return }
+        if selected { selection.insert(id) } else { selection.remove(id) }
+    }
+
+    public var selectedLogs: [LogGroup] { found?.logs.filter { selection.contains($0.id) } ?? [] }
+    public var selectedInstallers: [Installer] { found?.installers.filter { selection.contains($0.id) } ?? [] }
+
+    /// Files count one by one, as they are confirmed.
+    var selectedCount: Int {
+        selectedItems.count + selectedLogs.reduce(0) { $0 + $1.files.count } + selectedInstallers.count
+    }
+
+    var selectedSize: Int64 {
+        selectedItems.reduce(0) { $0 + $1.size }
+            + FoundFile.space(of: selectedLogs.flatMap(\.files) + selectedInstallers.map(\.file))
+    }
 
     // MARK: - Check, confirm, clean
 
     public func review() async {
         let chosen = selectedItems
-        guard case .results = phase, !chosen.isEmpty else { return }
+        let logs = selectedLogs.flatMap(\.files)
+        let installers = selectedInstallers.map(\.file)
+        guard case .results = phase, selectedCount > 0 else { return }
         guard !isBlocked() else {
             errorMessage = FileMoveModel.blockedMessage
             return
         }
         let run = start(.checking)
         do {
-            let cleaner = try CacheCleaner(
+            let cleaner = try JunkCleaner(
                 config: environment.applyConfig(), home: environment.home, applications: applications,
-                history: environment.history, remover: Remover(trash: environment.trash),
-                isRunning: environment.isRunning)
-            let review = try await Task.detached { try cleaner.review(chosen) }.value
+                history: environment.history, trash: environment.trash, isRunning: environment.isRunning)
+            let review = try await Task.detached {
+                try cleaner.review(caches: chosen, logs: logs, installers: installers)
+            }.value
             guard run == generation else { return }
             self.cleaner = cleaner
+            lastCopies = known.last(in: review.installers)
             phase = .confirming(review)
         } catch {
             guard run == generation else { return }
@@ -207,9 +239,9 @@ public final class JunkModel {
         }
     }
 
-    /// The only path to `CacheCleaner.apply`: from the confirmation on screen.
+    /// The only path to `JunkCleaner.apply`: from the confirmation on screen.
     public func confirm() async {
-        guard case .confirming(let review) = phase, !review.items.isEmpty, let cleaner else { return }
+        guard case .confirming(let review) = phase, review.count > 0, let cleaner else { return }
         guard !isBlocked() else {
             cancel()
             errorMessage = FileMoveModel.blockedMessage
@@ -231,38 +263,51 @@ public final class JunkModel {
         self.cleaner = nil
         isStopping = false
         let report = reporter(run)
-        let task = Task.detached { try cleaner.apply(review, progress: report) }
+        let task = Task.detached { cleaner.apply(review, progress: report) }
         cleaning = task
         defer { cleaning = nil }
-        do {
-            let results = try await task.value
-            finish(review, results, stoppedEarly: results.count < review.items.count)
-        } catch {
-            errorMessage = message(for: error)
-            var done: [CacheResult] = []
-            if case CacheCleaner.Failure.historyUnavailable(_, let results) = error { done = results }
-            finish(review, done, stoppedEarly: true)
-        }
+        let results = await task.value
+        errorMessage = results.failure
+        finish(review, results)
     }
 
-    /// Leaves the caches not reached yet as they are. The one being removed finishes first.
+    /// Leaves the items not reached yet as they are. The one being removed finishes first.
     public func stop() {
         guard isCleaning else { return }
         isStopping = true
         cleaning?.cancel()
     }
 
-    private func finish(_ review: CacheReview, _ results: [CacheResult], stoppedEarly: Bool) {
+    private func finish(_ review: JunkReview, _ results: JunkResults) {
         found = nil
         selection = []
-        phase = .done(review, results, stoppedEarly: stoppedEarly)
-        onCleaned()
+        phase = .done(
+            review, results, stoppedEarly: results.failure != nil || results.count < review.count)
+        onCleaned(
+            Set(
+                results.rows.filter {
+                    switch $0.outcome {
+                    case .trashed, .partial, .deleted: true
+                    case .refused, .failed: false
+                    }
+                }.map(\.path)))
     }
 
-    /// Chosen caches with no result. Results come in the order of the items.
-    static func kept(_ review: CacheReview, _ results: [CacheResult]) -> [(path: String, reason: String)] {
-        review.refused.map { ($0.path, $0.reason) }
-            + review.items.dropFirst(results.count).map { ($0.path, "Não processado: a limpeza parou antes.") }
+    /// Another screen moved these files: they are no longer listed here. What is being
+    /// confirmed is checked again by the engine.
+    func note(gone: Set<String>) {
+        found?.installers.removeAll { gone.contains($0.id) }
+        selection.subtract(gone)
+    }
+
+    /// Chosen items with no result. Results come in the order of the items.
+    static func kept(_ review: JunkReview, _ results: JunkResults) -> [(path: String, reason: String)] {
+        let missed =
+            review.caches.items.dropFirst(results.caches.count).map(\.path)
+            + review.logs.items.dropFirst(results.logs.count).map(\.path)
+            + review.installers.items.dropFirst(results.installers.count).map(\.path)
+        return review.refused.map { ($0.path, $0.reason) }
+            + missed.map { ($0, "Não processado: a limpeza parou antes.") }
     }
 
     /// Gives up what has not acted yet.
@@ -293,6 +338,7 @@ public final class JunkModel {
 
     private func start(_ next: Phase) -> Int {
         generation += 1
+        if case .cleaning = next {} else { lastCopies = [] }
         phase = next
         progress = ""
         errorMessage = nil
@@ -307,5 +353,26 @@ public final class JunkModel {
                 self.progress = DisplayText.printable(text)
             }
         }
+    }
+}
+
+/// One line of what was confirmed or done, of any kind.
+struct JunkRow: Equatable {
+    var path: String
+    var size: Int64
+    var outcome: ApplyResult.Outcome
+}
+
+extension JunkResults {
+    var rows: [JunkRow] {
+        caches.map { JunkRow(path: $0.item.path, size: $0.item.size, outcome: $0.outcome) }
+            + (logs + installers).map { JunkRow(path: $0.file.path, size: $0.file.size, outcome: $0.outcome) }
+    }
+}
+
+extension JunkScanResult {
+    var size: Int64 {
+        caches.items.reduce(0) { $0 + $1.size }
+            + FoundFile.space(of: logs.flatMap(\.files) + installers.map(\.file))
     }
 }

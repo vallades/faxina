@@ -30,8 +30,19 @@ public struct FileTrasher: Sendable {
         }
     }
 
+    /// Which files, and so where it may act.
+    enum Purpose: Sendable {
+        /// In `config.fileRoots`.
+        case personal
+        /// The same, and only installers.
+        case installers
+        /// Old logs in `~/Library/Logs`, whatever `config.fileRoots` says.
+        case logs
+    }
+
     public let config: Config
 
+    private let purpose: Purpose
     private let history: HistoryStore
     private let trash: Remover.Trash
     private let inUse: InUseGuard
@@ -46,14 +57,16 @@ public struct FileTrasher: Sendable {
         config: Config, history: HistoryStore = HistoryStore(), trash: @escaping Remover.Trash = Remover.systemTrash,
         inUse: InUseGuard = InUseGuard(), home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
-        self.init(config: config, history: history, trash: trash, inUse: inUse, home: home, willMove: {})
+        self.init(config: config, purpose: .personal, history: history, trash: trash, inUse: inUse, home: home)
     }
 
     init(
-        config: Config, history: HistoryStore, trash: @escaping Remover.Trash, inUse: InUseGuard, home: URL,
-        didCompare: @escaping @Sendable () -> Void = {}, willMove: @escaping @Sendable () -> Void
+        config: Config, purpose: Purpose = .personal, history: HistoryStore, trash: @escaping Remover.Trash,
+        inUse: InUseGuard = InUseGuard(), home: URL,
+        didCompare: @escaping @Sendable () -> Void = {}, willMove: @escaping @Sendable () -> Void = {}
     ) {
         self.config = config
+        self.purpose = purpose
         self.history = history
         self.trash = trash
         self.inUse = inUse
@@ -101,11 +114,13 @@ public struct FileTrasher: Sendable {
     ) throws -> [FileResult] {
         var results: [FileResult] = []
         let leaving = Set(confirmed.items.map(\.identity))
+        let openFiles = OpenFiles(inUse, reuse: purpose == .logs ? .seconds(2) : .zero)
         for (index, file) in confirmed.items.enumerated() {
             if Task.isCancelled { break }
             progress?("Movendo \(index + 1)/\(confirmed.items.count): \(file.path)")
             do {
-                results.append(FileResult(file: file, outcome: try move(file, keeper: confirmed.keepers[file.path], leaving: leaving)))
+                results.append(FileResult(file: file, outcome: try move(
+                    file, keeper: confirmed.keepers[file.path], leaving: leaving, openFiles)))
             } catch is CancellationError {
                 break
             } catch let failure as HistoryFailure {
@@ -118,7 +133,7 @@ public struct FileTrasher: Sendable {
 
     /// Throws `CancellationError` only before anything is written or moved.
     private func move(
-        _ file: FoundFile, keeper: FoundFile?, leaving: Set<SafetyFS.ID>
+        _ file: FoundFile, keeper: FoundFile?, leaving: Set<SafetyFS.ID>, _ openFiles: OpenFiles
     ) throws -> ApplyResult.Outcome {
         var compared: [timespec?] = []
         do {
@@ -134,7 +149,7 @@ public struct FileTrasher: Sendable {
                 }
                 didCompare()
             }
-            if let reason = refusal(file, processes: try inUse.snapshot())
+            if let reason = refusal(file, processes: try openFiles.snapshot())
                 ?? keeper.flatMap({ refusal(keeper: $0, leaving: leaving) })
             {
                 return .refused(reason)
@@ -146,7 +161,8 @@ public struct FileTrasher: Sendable {
         }
 
         var entry = HistoryEntry(
-            date: Date(), operationID: UUID().uuidString, planID: "arquivos", ruleID: keeper == nil ? "arquivo" : "duplicado",
+            date: Date(), operationID: UUID().uuidString, planID: "arquivos",
+            ruleID: ruleID(isCopy: keeper != nil),
             path: file.path, action: .trash, size: file.size, outcome: .started)
         try record(entry, after: nil)
 
@@ -197,6 +213,36 @@ public struct FileTrasher: Sendable {
         entry.date = Date()
         try record(entry, after: outcome)
         return outcome
+    }
+
+    private func ruleID(isCopy: Bool) -> String {
+        switch purpose {
+        case .personal: isCopy ? "duplicado" : "arquivo"
+        case .installers: "instalador"
+        case .logs: "log"
+        }
+    }
+
+    /// Asking takes a third of a second, and there may be hundreds of logs: for them an
+    /// answer counts for a moment.
+    private final class OpenFiles {
+        private let inUse: InUseGuard
+        private let reuse: Duration
+        private var last: (snapshot: InUseSnapshot, at: ContinuousClock.Instant)?
+
+        init(_ inUse: InUseGuard, reuse: Duration) {
+            self.inUse = inUse
+            self.reuse = reuse
+        }
+
+        func snapshot() throws -> InUseSnapshot {
+            if let last, ContinuousClock.now - last.at < reuse { return last.snapshot }
+            // Counted from before asking.
+            let now = ContinuousClock.now
+            let snapshot = try inUse.snapshot()
+            last = (snapshot, now)
+            return snapshot
+        }
     }
 
     /// Unlike the modification date, no program can choose it.
@@ -250,9 +296,10 @@ public struct FileTrasher: Sendable {
 
     private func check(_ file: FoundFile, processes: InUseSnapshot?) -> String? {
         let url = URL(fileURLWithPath: file.path, isDirectory: false)
+        let logs = purpose == .logs ? LogScanner(config: config, home: home) : nil
         do {
             try PathGuard(
-                allowedRoots: (config.fileRoots ?? []).map { URL(fileURLWithPath: $0) },
+                allowedRoots: (logs.map { [SafetyFS.join($0.root)] } ?? config.fileRoots ?? []).map { URL(fileURLWithPath: $0) },
                 protectedPaths: config.protectedPaths.map { URL(fileURLWithPath: $0) }
             ).check(url)
         } catch GuardError.protectedPath {
@@ -271,10 +318,13 @@ public struct FileTrasher: Sendable {
             !url.lastPathComponent.hasPrefix(".")
         else { return "O arquivo ficou oculto ou só está no iCloud." }
 
-        let components = SafetyFS.split(file.path)
-        let exclusions = FileExclusions(protectedPaths: config.protectedPaths, home: home)
-        if let reason = exclusions.reason(downTo: Array(components.dropLast())) {
-            return "A pasta não pode ser mexida: \(reason)."
+        if let logs {
+            if let reason = logs.reason(file) { return reason }
+        } else {
+            let folder = Array(SafetyFS.split(file.path).dropLast())
+            let exclusions = FileExclusions(protectedPaths: config.protectedPaths, home: home)
+            if let reason = exclusions.reason(downTo: folder) { return "A pasta não pode ser mexida: \(reason)." }
+            if purpose == .installers, !InstallerScanner.isInstaller(file.path) { return "Não é um instalador." }
         }
         // A working directory cannot be a file, so only open files count.
         if let process = processes?.users(of: file.path, project: file.path).first {

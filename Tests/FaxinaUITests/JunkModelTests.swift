@@ -58,7 +58,7 @@ extension Sandbox {
         await model.scan()
 
         #expect(model.errorMessage == nil)
-        #expect(model.found?.items.map(\.name) == ["Editor", "Firefox"])
+        #expect(model.found?.caches.items.map(\.name) == ["Editor", "Firefox"])
         #expect(model.selectedItems.map(\.name) == ["Firefox"])
         await model.confirm()
         #expect(model.phase == .results && box.exists("home/Library/Caches/Firefox"))
@@ -70,7 +70,7 @@ extension Sandbox {
         try box.fill()
         let model = box.junk()
         var cleaned = 0
-        model.onCleaned = { cleaned += 1 }
+        model.onCleaned = { cleaned += $0.count }
         await model.scan()
 
         await model.review()
@@ -78,7 +78,7 @@ extension Sandbox {
             Issue.record("\(model.phase) \(model.errorMessage ?? "")")
             return
         }
-        #expect(review.items.map(\.name) == ["Firefox"])
+        #expect(review.caches.items.map(\.name) == ["Firefox"])
         #expect(box.exists("home/Library/Caches/Firefox"))
         await model.confirm()
 
@@ -86,7 +86,7 @@ extension Sandbox {
             Issue.record("\(model.phase)")
             return
         }
-        #expect(results.map(\.outcome) == [.deleted] && cleaned == 1)
+        #expect(results.rows.map(\.outcome) == [.deleted] && cleaned == 1)
         #expect(!box.exists("home/Library/Caches/Firefox") && box.exists("home/Library/Caches/org.example.editor/data"))
     }
 
@@ -97,7 +97,7 @@ extension Sandbox {
         let model = box.junk(Apps([firefox]))
         await model.scan()
 
-        model.set(try #require(model.found?.items), selected: true)
+        model.set(try #require(model.found?.caches.items), selected: true)
 
         #expect(model.open.count == 1)
         #expect(model.selectedItems.map(\.name) == ["Editor"])
@@ -112,7 +112,7 @@ extension Sandbox {
         await model.scan()
         // What the app writes on the way out must not count as a surprise.
         try box.file("home/Library/Caches/Firefox/Profiles/a/cache2/last", String(repeating: "y", count: 500_000))
-        let item = try #require(model.found?.items.first { $0.name == "Firefox" })
+        let item = try #require(model.found?.caches.items.first { $0.name == "Firefox" })
 
         await model.quit(item)
 
@@ -125,7 +125,7 @@ extension Sandbox {
             Issue.record("\(model.phase)")
             return
         }
-        #expect(review.items.count == 1 && review.refused.isEmpty)
+        #expect(review.caches.items.count == 1 && review.refused.isEmpty)
     }
 
     @Test func anAppThatDoesNotCloseIsLeftAlone() async throws {
@@ -134,7 +134,7 @@ extension Sandbox {
         try box.fill()
         let model = box.junk(Apps([firefox], stubborn: true))
         await model.scan()
-        await model.quit(try #require(model.found?.items.first { $0.name == "Firefox" }))
+        await model.quit(try #require(model.found?.caches.items.first { $0.name == "Firefox" }))
         #expect(model.errorMessage?.contains("continua aberto") == true)
         #expect(model.open.count == 1 && model.waiting.isEmpty && model.selectedItems.isEmpty)
     }
@@ -168,9 +168,9 @@ extension Sandbox {
         try box.fill()
         let model = box.junk(Apps([firefox]))
         await model.scan()
-        model.set(try #require(model.found?.items), selected: true)
+        model.set(try #require(model.found?.caches.items), selected: true)
         try box.file("home/Library/Caches/Firefox/Profiles/a/cache2/last", String(repeating: "y", count: 500_000))
-        let item = try #require(model.found?.items.first { $0.name == "Firefox" })
+        let item = try #require(model.found?.caches.items.first { $0.name == "Firefox" })
         model.settling = .milliseconds(400)
         let quitting = Task { await model.quit(item) }
         try await eventually { model.open.isEmpty }
@@ -188,7 +188,7 @@ extension Sandbox {
             Issue.record("\(model.phase)")
             return
         }
-        #expect(review.items.count == 2 && review.refused.isEmpty)
+        #expect(review.caches.items.count == 2 && review.refused.isEmpty)
     }
 
     @Test func saysWhichAppsWouldClose() async throws {
@@ -199,7 +199,7 @@ extension Sandbox {
         try box.file("home/Applications/Firefox Nightly.app/Contents/Info.plist", plist)
         let model = box.junk(Apps(["org.mozilla.nightly"]))
         await model.scan()
-        let item = try #require(model.found?.items.first { $0.name == "Firefox" })
+        let item = try #require(model.found?.caches.items.first { $0.name == "Firefox" })
         #expect(JunkText.open(item, model.openApps(item)) == "Aberto agora: Firefox Nightly")
     }
 
@@ -242,5 +242,69 @@ extension Sandbox {
         await state.junk.review()
         await state.junk.confirm()
         #expect(state.disk.isOutdated)
+    }
+
+    private func fillFiles(_ box: Sandbox) throws {
+        let old = Date(timeIntervalSinceNow: -40 * 24 * 3600)
+        let big = String(repeating: "x", count: 1_500_000)
+        for path in ["home/Library/Logs/Editor/a.log", "home/Library/Logs/Editor/b.log", "home/Downloads/Editor 2.dmg"] {
+            try box.file(path, big)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: box.url(path).path)
+        }
+    }
+
+    @Test func logsAndInstallersNeverComeChosen() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        try fillFiles(box)
+        let model = box.junk()
+
+        await model.scan()
+
+        #expect(model.found?.logs.map(\.files.count) == [2])
+        #expect(model.found?.installers.map(\.installedApp) == ["Editor"])
+        #expect(model.selectedLogs.isEmpty && model.selectedInstallers.isEmpty && model.selectedCount == 1)
+    }
+
+    @Test func movesTheChosenLogsAndTellsWhatLeft() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        try fillFiles(box)
+        let model = box.junk()
+        var gone: Set<String> = []
+        model.onCleaned = { gone = $0 }
+        await model.scan()
+        let found = try #require(model.found)
+        model.set(found.caches.items, selected: false)
+        model.set(try #require(found.logs.first?.id), selected: true)
+        #expect(model.selectedCount == 2)
+
+        await model.review()
+        #expect(box.exists("home/Library/Logs/Editor/a.log"))
+        await model.confirm()
+
+        guard case .done(_, let results, stoppedEarly: false) = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
+        #expect(results.logs.count == 2 && gone.count == 2)
+        #expect(!box.exists("home/Library/Logs/Editor/a.log"))
+        #expect(box.exists("home/Downloads/Editor 2.dmg") && box.exists("home/Library/Caches/Firefox"))
+    }
+
+    @Test func anInstallerMovedHereLeavesTheOtherScreens() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try fillFiles(box)
+        let state = AppState(environment: box.environment)
+        await state.downloads.scan()
+        #expect(state.downloads.result?.files.count == 1)
+        await state.junk.scan()
+        state.junk.set(try #require(state.junk.found?.installers.first?.id), selected: true)
+        await state.junk.review()
+        await state.junk.confirm()
+        #expect(state.junk.errorMessage == nil && state.downloads.result?.files.isEmpty == true)
     }
 }

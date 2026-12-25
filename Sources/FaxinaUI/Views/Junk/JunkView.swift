@@ -28,7 +28,7 @@ struct JunkView: View {
         case .idle:
             start
         case .scanning:
-            CleanupProgressView(title: "Procurando caches…", progress: model.progress) { model.cancel() }
+            CleanupProgressView(title: "Procurando…", progress: model.progress) { model.cancel() }
         case .checking:
             CleanupProgressView(title: "Conferindo o que você escolheu…", progress: "") { model.cancel() }
         case .results, .confirming:
@@ -49,7 +49,7 @@ struct JunkView: View {
         VStack(spacing: 18) {
             ScreenHeader(
                 title: "Lixo e caches",
-                subtitle: "Encontra o que apps e navegadores guardam para abrir mais rápido. "
+                subtitle: "Encontra caches de apps e navegadores, logs e instaladores antigos. "
                     + "Verificar só lê: nada é removido sem a sua confirmação.")
             Spacer(minLength: 0)
             Image(systemName: "eraser")
@@ -77,7 +77,21 @@ struct JunkView: View {
 }
 
 enum JunkText {
-    static func caches(_ count: Int) -> String { count == 1 ? "1 cache" : "\(count) caches" }
+    static func items(_ count: Int) -> String { count == 1 ? "1 item" : "\(count) itens" }
+
+    static func name(_ group: LogGroup) -> String {
+        switch group.name {
+        case nil: "Logs soltos"
+        case "DiagnosticReports"?: "Relatórios de falhas"
+        case let name?: DisplayText.printable(name)
+        }
+    }
+
+    static func detail(_ installer: Installer) -> String {
+        let age = FileText.age(installer.file)
+        guard let app = installer.installedApp else { return age }
+        return "Parece ser do \(DisplayText.printable(app)), que está instalado · " + age
+    }
 
     /// `nil` when nothing is open.
     static func open(_ items: [CacheItem]) -> String? {
@@ -107,7 +121,8 @@ enum JunkText {
 
 private struct JunkResultsView: View {
     let model: JunkModel
-    let found: CacheScanResult
+    let found: JunkScanResult
+    private var caches: CacheScanResult { found.caches }
 
     private static let groups: [(kind: CacheItem.Kind, title: String, detail: String)] = [
         (.browser, "Caches de navegadores", "Senhas, histórico e favoritos ficam."),
@@ -116,7 +131,7 @@ private struct JunkResultsView: View {
 
     var body: some View {
         Group {
-            if found.items.isEmpty { nothing } else { list }
+            if found.isEmpty { nothing } else { list }
         }
         .task {
             while !Task.isCancelled {
@@ -129,8 +144,8 @@ private struct JunkResultsView: View {
     private var nothing: some View {
         EmptyState(
             art: .nothing, title: "Nada para limpar",
-            detail: "Nenhum cache de app instalado com mais de 1 MB."
-                + (found.unknown > 0 ? " " + JunkText.unknown(found.unknown) : "")
+            detail: "Nenhum cache de app instalado com mais de 1 MB, nem logs ou instaladores com mais de 30 dias."
+                + (caches.unknown > 0 ? " " + JunkText.unknown(caches.unknown) : "")
         ) {
             HStack(spacing: 10) {
                 CleanupSkippedButton(skipped: found.skipped)
@@ -143,8 +158,8 @@ private struct JunkResultsView: View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
                 title: "Lixo e caches",
-                subtitle: "O que navegadores e apps guardam para abrir mais rápido.")
-            if let text = JunkText.open(found.items.filter { model.open.contains($0.path) }) {
+                subtitle: "Só vem marcado o que o navegador cria de novo sozinho.")
+            if let text = JunkText.open(caches.items.filter { model.open.contains($0.path) }) {
                 Label {
                     Text(text).fixedSize(horizontal: false, vertical: true)
                 } icon: {
@@ -157,13 +172,33 @@ private struct JunkResultsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Self.groups, id: \.title) { group in
-                        let items = found.items.filter { $0.kind == group.kind }
+                        let items = caches.items.filter { $0.kind == group.kind }
                         if !items.isEmpty {
                             JunkGroupCard(model: model, title: group.title, detail: group.detail, items: items)
                         }
                     }
-                    if found.unknown > 0 {
-                        Text(JunkText.unknown(found.unknown))
+                    if !found.logs.isEmpty {
+                        JunkFilesCard(
+                            model: model, title: "Logs e relatórios antigos",
+                            detail: "Sem uso há mais de 30 dias. Vão para a Lixeira.",
+                            rows: found.logs.map {
+                                .init(
+                                    id: $0.id, name: JunkText.name($0), detail: FileText.files($0.files.count),
+                                    icon: "doc.text", size: $0.size)
+                            })
+                    }
+                    if !found.installers.isEmpty {
+                        JunkFilesCard(
+                            model: model, title: "Instaladores antigos",
+                            detail: "Em Downloads, sem uso há mais de 30 dias. Vão para a Lixeira.",
+                            rows: found.installers.map {
+                                .init(
+                                    id: $0.id, name: DisplayText.printable(($0.file.path as NSString).lastPathComponent),
+                                    detail: JunkText.detail($0), icon: "shippingbox", size: $0.file.size)
+                            })
+                    }
+                    if caches.unknown > 0 {
+                        Text(JunkText.unknown(caches.unknown))
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -176,12 +211,12 @@ private struct JunkResultsView: View {
     }
 
     private var footer: some View {
-        let chosen = model.selectedItems
+        let count = model.selectedCount
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(chosen.isEmpty ? "Nada escolhido" : CleanupText.upTo(chosen.reduce(Int64(0)) { $0 + $1.size }))
+                Text(count == 0 ? "Nada escolhido" : CleanupText.upTo(model.selectedSize))
                     .font(.system(size: 20, weight: .bold))
-                Text("Escolhido: \(JunkText.caches(chosen.count)). Você confirma antes de remover.")
+                Text("Na escolha: \(JunkText.items(count)). Você confirma antes de remover.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -190,7 +225,7 @@ private struct JunkResultsView: View {
             rescan
             Button("Conferir limpeza") { Task { await model.review() } }
                 .buttonStyle(CapsuleButtonStyle(prominent: true))
-                .disabled(chosen.isEmpty)
+                .disabled(count == 0)
         }
         .card(padding: 14)
     }
@@ -271,6 +306,76 @@ private struct JunkGroupCard: View {
         .contextMenu {
             Button("Mostrar no Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+            }
+        }
+    }
+}
+
+/// Folders of logs, or installers. Nothing here ever comes chosen.
+private struct JunkFilesCard: View {
+    struct Row: Identifiable {
+        var id: String
+        var name: String
+        var detail: String
+        var icon: String
+        var size: Int64
+    }
+
+    let model: JunkModel
+    let title: String
+    let detail: String
+    let rows: [Row]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Toggle(sources: rows.map(selection), isOn: \.self) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 15, weight: .semibold))
+                        Text(detail).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                Spacer()
+                Text(CleanupText.upTo(rows.reduce(Int64(0)) { $0 + $1.size })).font(.system(size: 14, weight: .semibold))
+            }
+            .padding(.bottom, 8)
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { row in
+                    Divider().overlay(Theme.cardStroke)
+                    line(row)
+                }
+            }
+        }
+        .card(padding: 16)
+    }
+
+    private func selection(_ row: Row) -> Binding<Bool> {
+        let model = model
+        return Binding(get: { model.isSelected(row.id) }, set: { model.set(row.id, selected: $0) })
+    }
+
+    private func line(_ row: Row) -> some View {
+        HStack(spacing: 10) {
+            Toggle("Escolher \(row.name)", isOn: selection(row)).toggleStyle(.checkbox).labelsHidden()
+            Image(systemName: row.icon)
+                .font(.system(size: 18))
+                .foregroundStyle(Theme.lime)
+                .frame(width: 30, height: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(row.detail).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(CleanupText.upTo(row.size)).font(.system(size: 13, weight: .semibold)).fixedSize()
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .help(DisplayText.path(row.id))
+        .contextMenu {
+            Button("Mostrar no Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.id)])
             }
         }
     }
