@@ -154,8 +154,53 @@ extension Sandbox {
         await model.refreshOpen()
         #expect(model.selectedItems.map(\.name) == ["Firefox"])
         await model.review()
-        guard case .confirming(let review) = model.phase else { return }
+        guard case .confirming(let review) = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
         #expect(review.refused.isEmpty)
+    }
+
+    /// The list left the screen while the closed app was being measured.
+    @Test func whatWasNotMeasuredAgainCannotBeChosen() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let model = box.junk(Apps([firefox]))
+        await model.scan()
+        model.set(try #require(model.found?.items), selected: true)
+        try box.file("home/Library/Caches/Firefox/Profiles/a/cache2/last", String(repeating: "y", count: 500_000))
+        let item = try #require(model.found?.items.first { $0.name == "Firefox" })
+        model.settling = .milliseconds(400)
+        let quitting = Task { await model.quit(item) }
+        try await eventually { model.open.isEmpty }
+        await model.review()
+        await quitting.value
+        model.cancel()
+        #expect(model.phase == .results && model.waiting.isEmpty)
+        #expect(model.selectedItems.map(\.name) == ["Editor"])
+
+        await model.refreshOpen()
+
+        #expect(model.selectedItems.map(\.name) == ["Editor", "Firefox"])
+        await model.review()
+        guard case .confirming(let review) = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
+        #expect(review.items.count == 2 && review.refused.isEmpty)
+    }
+
+    @Test func saysWhichAppsWouldClose() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let plist = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>org.mozilla.nightly</string></dict></plist>"
+        try box.file("home/Applications/Firefox Nightly.app/Contents/Info.plist", plist)
+        let model = box.junk(Apps(["org.mozilla.nightly"]))
+        await model.scan()
+        let item = try #require(model.found?.items.first { $0.name == "Firefox" })
+        #expect(JunkText.open(item, model.openApps(item)) == "Aberto agora: Firefox Nightly")
     }
 
     @Test func protectedWhileTheQuestionWasOnScreen() async throws {

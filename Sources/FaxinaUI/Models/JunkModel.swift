@@ -27,6 +27,8 @@ public final class JunkModel {
     public private(set) var open: Set<String> = []
     /// Paths of the caches whose app was asked to close, or is being measured again.
     public private(set) var waiting: Set<String> = []
+    /// Paths of the caches whose app closed and that were not measured again yet.
+    private var stale: Set<String> = []
     public private(set) var progress = ""
     public private(set) var isStopping = false
     /// macOS did not let the caches be read.
@@ -69,6 +71,7 @@ public final class JunkModel {
         found = nil
         selection = []
         open = []
+        stale = []
         do {
             let scanner = try scanner()
             let report = reporter(run)
@@ -102,9 +105,20 @@ public final class JunkModel {
     public func refreshOpen() async {
         guard case .results = phase, let found else { return }
         let now = Set(found.items.filter(isOpen).map(\.path))
-        let closed = found.items.filter { open.contains($0.path) && !now.contains($0.path) && !waiting.contains($0.path) }
-        if now != open { open = now }
-        for item in closed { await measureAgain(item) }
+        if now != open {
+            stale.formUnion(open.subtracting(now))
+            open = now
+        }
+        for item in found.items where stale.contains(item.path) && !now.contains(item.path) {
+            guard waiting.insert(item.path).inserted else { continue }
+            await measureAgain(item)
+            waiting.remove(item.path)
+        }
+    }
+
+    /// Names of the apps that "Encerrar" would close.
+    func openApps(_ item: CacheItem) -> [String] {
+        item.bundleIDs.filter(environment.isRunning).map { item.appNames[$0] ?? item.name }
     }
 
     /// Asks the app to close, as Command-Q does. It may refuse, or ask to save first.
@@ -114,33 +128,38 @@ public final class JunkModel {
         for id in item.bundleIDs where environment.isRunning(id) { environment.quit(id) }
         let limit = ContinuousClock.now + patience
         while isOpen(item), ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(200)) }
-        guard case .results = phase else { return }
         guard !isOpen(item) else {
+            guard case .results = phase else { return }
             errorMessage = "\(DisplayText.printable(item.name)) continua aberto. Veja se ele está perguntando algo."
             return
         }
+        guard found?.items.contains(where: { $0.path == item.path }) == true else { return }
         open.remove(item.path)
+        stale.insert(item.path)
         // Whoever closes an app here wants its cache gone.
         if item.action == .delete { selection.insert(item.path) }
-        await measureAgain(item, alreadyWaiting: true)
+        await measureAgain(item)
     }
 
-    private func measureAgain(_ item: CacheItem, alreadyWaiting: Bool = false) async {
-        if !alreadyWaiting { waiting.insert(item.path) }
-        defer { if !alreadyWaiting { waiting.remove(item.path) } }
+    /// When the list leaves the screen meanwhile, the item stays `stale` for later.
+    private func measureAgain(_ item: CacheItem) async {
         try? await Task.sleep(for: settling)
         do {
             let scanner = try scanner()
             let again = try await Task.detached { try scanner.refresh(item) }.value
             guard case .results = phase, let index = found?.items.firstIndex(where: { $0.path == item.path }) else { return }
+            stale.remove(item.path)
             if let again {
-                found?.items[index] = again
+                // A whole new scan may have finished first.
+                if again.seenAt > found?.items[index].seenAt ?? .distantPast { found?.items[index] = again }
             } else {
                 found?.items.remove(at: index)
                 selection.remove(item.path)
             }
         } catch {
             guard case .results = phase else { return }
+            stale.remove(item.path)
+            selection.remove(item.path)
             errorMessage = message(for: error)
         }
     }
@@ -148,7 +167,9 @@ public final class JunkModel {
     // MARK: - Choice
 
     /// An open app, or one being measured again, cannot be chosen.
-    public func canChoose(_ item: CacheItem) -> Bool { !open.contains(item.path) && !waiting.contains(item.path) }
+    public func canChoose(_ item: CacheItem) -> Bool {
+        ![open, waiting, stale].contains { $0.contains(item.path) }
+    }
 
     public func isSelected(_ item: CacheItem) -> Bool { canChoose(item) && selection.contains(item.path) }
 
@@ -267,6 +288,7 @@ public final class JunkModel {
         found = nil
         selection = []
         open = []
+        stale = []
     }
 
     private func start(_ next: Phase) -> Int {

@@ -56,7 +56,7 @@ struct JunkView: View {
                 .font(.system(size: 72, weight: .light))
                 .foregroundStyle(Theme.lime)
                 .accessibilityHidden(true)
-            Text("Senhas, histórico, favoritos e os caches do macOS e dos apps da Apple ficam de fora.")
+            Text("Os caches do macOS e dos apps da Apple ficam de fora, e senhas, histórico e favoritos dos navegadores também.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
             if model.needsAccess { FullDiskAccessButton() }
@@ -88,8 +88,14 @@ enum JunkText {
             : "Há apps abertos segurando \(size). Feche cada um para limpar o cache dele."
     }
 
+    /// Says which, when more than one app writes there: all of them have to close.
+    static func open(_ item: CacheItem, _ apps: [String]) -> String {
+        item.bundleIDs.count > 1 && !apps.isEmpty
+            ? "Aberto agora: " + DisplayText.printable(apps.joined(separator: ", ")) : "Aberto agora"
+    }
+
     static func detail(_ item: CacheItem) -> String {
-        guard item.action == .delete else { return "Vai para a Lixeira, porque a Faxina não conhece este cache" }
+        guard item.action == .delete else { return "Vai para a Lixeira" }
         return item.kind == .browser ? "Páginas e imagens guardadas" : "O app cria de novo"
     }
 
@@ -105,7 +111,7 @@ private struct JunkResultsView: View {
 
     private static let groups: [(kind: CacheItem.Kind, title: String, detail: String)] = [
         (.browser, "Caches de navegadores", "Senhas, histórico e favoritos ficam."),
-        (.app, "Caches de apps", "O app pode demorar um pouco mais na próxima vez que abrir."),
+        (.app, "Caches de outros apps", "A Faxina não sabe o que há dentro. Vão para a Lixeira, e dá para devolver."),
     ]
 
     var body: some View {
@@ -137,7 +143,7 @@ private struct JunkResultsView: View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
                 title: "Lixo e caches",
-                subtitle: "O que os apps deixam para trás. Seus arquivos, senhas e ajustes não entram aqui.")
+                subtitle: "O que navegadores e apps guardam para abrir mais rápido.")
             if let text = JunkText.open(found.items.filter { model.open.contains($0.path) }) {
                 Label {
                     Text(text).fixedSize(horizontal: false, vertical: true)
@@ -214,7 +220,8 @@ private struct JunkGroupCard: View {
     private var header: some View {
         let choosable = items.filter(model.canChoose)
         return HStack(alignment: .top) {
-            Toggle(sources: choosable.map(selection), isOn: \.self) {
+            // With no source at all, it would look checked.
+            Toggle(sources: choosable.isEmpty ? [.constant(false)] : choosable.map(selection), isOn: \.self) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 15, weight: .semibold))
                     Text(detail).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
@@ -244,7 +251,7 @@ private struct JunkGroupCard: View {
             AppIcon(path: item.appPath, side: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.system(size: 13, weight: .semibold))
-                Text(open ? "Aberto agora" : JunkText.detail(item))
+                Text(open ? JunkText.open(item, model.openApps(item)) : JunkText.detail(item))
                     .font(.system(size: 11))
                     .foregroundStyle(open ? Theme.amber : Theme.secondaryText)
             }

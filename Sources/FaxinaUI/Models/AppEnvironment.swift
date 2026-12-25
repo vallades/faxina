@@ -34,8 +34,10 @@ public struct AppEnvironment: Sendable {
         volumes: @escaping @Sendable () -> [URL] = { TrashScanner.mountedVolumes() },
         applications: URL = URL(fileURLWithPath: "/Applications", isDirectory: true),
         space: (@Sendable () -> DiskSpace?)? = nil,
-        isRunning: @escaping @Sendable (String) -> Bool = {
-            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        isRunning: @escaping @Sendable (String) -> Bool = { id in
+            // The engine asks from another thread, while the main one is free to answer.
+            let ask = { @Sendable in !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty }
+            return Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask)
         },
         quit: @escaping @MainActor @Sendable (String) -> Void = {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: $0) { app.terminate() }

@@ -74,6 +74,8 @@ struct CacheEntry: Sendable, Equatable {
     var bundleIDs: [String]
     var action: ActionKind
     var appPath: String?
+    /// Of the installed ones, by identifier.
+    var appNames: [String: String] = [:]
 
     /// The rules, then the folders named after the identifier of an installed app, as
     /// Apple tells apps to do. What the app keeps there is not known, so those only go
@@ -86,18 +88,22 @@ struct CacheEntry: Sendable, Equatable {
             CacheEntry(
                 ruleID: "cache-" + rule.id, name: rule.name, kind: rule.kind, relative: rule.components,
                 bundleIDs: rule.bundleIDs, action: .delete,
-                appPath: rule.bundleIDs.lazy.compactMap { byID[$0.lowercased()]?.path }.first)
+                appPath: rule.bundleIDs.lazy.compactMap { byID[$0.lowercased()]?.path }.first,
+                appNames: Dictionary(
+                    rule.bundleIDs.compactMap { id in byID[id.lowercased()].map { (id, $0.name) } },
+                    uniquingKeysWith: { first, _ in first }))
         }
         let taken = Set(entries.map { SafetyFS.folded($0.relative)[0] })
-        let browsers = Set(rules.filter { $0.kind == .browser }.flatMap(\.bundleIDs).map { $0.lowercased() })
         for name in names.sorted() {
             let id = name.lowercased()
-            guard let app = byID[id], !isApple(id), id != own?.lowercased(), !taken.contains(SafetyFS.folded([name])[0])
+            // Without a dot it is no identifier, and could be a folder that many share.
+            guard id.contains("."), let app = byID[id], !isApple(id), id != own?.lowercased(), !taken.contains(SafetyFS.folded([name])[0])
             else { continue }
             entries.append(
                 CacheEntry(
-                    ruleID: "cache-app", name: app.name, kind: browsers.contains(id) ? .browser : .app,
-                    relative: [name], bundleIDs: [app.bundleID], action: .trash, appPath: app.path))
+                    ruleID: "cache-app", name: app.name, kind: .app,
+                    relative: [name], bundleIDs: [app.bundleID], action: .trash, appPath: app.path,
+                    appNames: [app.bundleID: app.name]))
         }
         return entries
     }

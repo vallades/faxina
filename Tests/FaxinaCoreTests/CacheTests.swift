@@ -12,6 +12,17 @@ private final class Running: @unchecked Sendable {
     func contains(_ id: String) -> Bool { lock.withLock { ids.contains(id) } }
 }
 
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int {
+        lock.withLock {
+            value += 1
+            return value
+        }
+    }
+}
+
 private let caches = "home/Library/Caches/"
 private let browser = "org.example.browser"
 private let rules = [
@@ -116,10 +127,17 @@ extension FileSandbox {
         let apps = ["org.faxina", "com.apple.Safari", browser].map { InstalledApp(bundleID: $0, name: $0, path: "/a/" + $0) }
         let entries = CacheEntry.all(
             rules: rules, apps: apps, names: ["org.faxina", "com.apple.Safari", browser, "Example"], excluding: "ORG.faxina")
-        // What a browser keeps under its identifier is still a browser's, but only for the Trash.
+        // What a browser keeps under its identifier is not covered by its rule.
         #expect(entries.map(\.relative) == [["Example", "Browser"], [browser]])
-        #expect(entries.map(\.kind) == [.browser, .browser])
+        #expect(entries.map(\.kind) == [.browser, .app])
+        #expect(entries[0].appNames == [browser: browser])
         #expect(entries.map(\.action) == [.delete, .trash])
+    }
+
+    @Test(arguments: ["Metadata", "..", ".", "a/b.c", "Example"])
+    func anIdentifierThatIsNoneOffersNothing(_ id: String) {
+        let app = InstalledApp(bundleID: id, name: "x", path: "/a/x.app")
+        #expect(CacheEntry.all(rules: rules, apps: [app], names: ["Metadata", "Example", "b.c"], excluding: nil).count == 1)
     }
 
     @Test(arguments: ["../Preferences", "a/../../b", "/etc", "", "/", "."])
@@ -182,7 +200,9 @@ extension FileSandbox {
         #expect(throws: CacheScanError.isLink) { try box.scanner().scan() }
     }
 
-    @Test(arguments: ["Login Data", "Default/History", "Profiles/a.default/places.sqlite", "Default/.git/HEAD"])
+    @Test(arguments: ["Login Data", "Default/History", "Profiles/a.default/places.sqlite", "Default/.git/HEAD",
+        "Data/One/Default/a/b/Login Data", "Default/IndexedDB/x", "a/b/c/d/prefs.js",
+    ])
     func aFolderWithPersonalDataIsNotACache(_ file: String) throws {
         let box = try FileSandbox()
         defer { box.remove() }
@@ -373,6 +393,57 @@ extension FileSandbox {
         let review = try cleaner.review(try box.scanner().scan().items)
         #expect(throws: CacheCleaner.Failure.self) { try cleaner.apply(review) }
         #expect(box.exists(caches + "Example/Browser/Default/Cache/data"))
+    }
+
+    @Test func whenTheHistoryStopsWorkingNothingElseIsRemoved() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.fill()
+        let file = box.path("history.jsonl")
+        let cleaner = box.cleaner {
+            try? FileManager.default.removeItem(atPath: file)
+            try? FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
+        }
+        let review = try cleaner.review(try box.scanner().scan().items)
+        #expect {
+            try cleaner.apply(review)
+        } throws: { error in
+            guard case CacheCleaner.Failure.historyUnavailable(_, let done) = error else { return false }
+            return done.map(\.outcome) == [.deleted]
+        }
+        #expect(!box.exists(caches + "Example/Browser") && box.exists(caches + "org.example.editor/thumbs/data"))
+    }
+
+    @Test func stopsBetweenTwoCaches() async throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.fill()
+        let cleaner = box.cleaner { withUnsafeCurrentTask { $0?.cancel() } }
+        let review = try cleaner.review(try box.scanner().scan().items)
+        let results = try await Task.detached { try cleaner.apply(review) }.value
+        #expect(results.map(\.outcome) == [.deleted])
+        #expect(box.exists(caches + "org.example.editor/thumbs/data"))
+    }
+
+    @Test func aRemovalCutInHalfIsReportedAsSuch() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.fill()
+        try box.file(caches + "Example/Browser/Default/Cache/more", kilobytes: 4)
+        let folder = box.path(caches + "Example/Browser/Default/Cache")
+        defer { chmod(folder, 0o755) }
+        // The first file goes, then the folder no longer lets go of the others.
+        let count = Counter()
+        let cleaner = CacheCleaner(
+            config: box.config([]), scanner: box.scanner(), history: box.history,
+            remover: Remover(trash: { _ in nil }, willRemove: { _ in if count.next() == 2 { chmod(folder, 0o555) } }),
+            inUse: InUseGuard(), isRunning: { _ in false }, willRemove: {})
+        let review = try cleaner.review(try box.scanner().scan().items.filter { $0.action == .delete })
+        guard case .partial = try cleaner.apply(review).first?.outcome else {
+            Issue.record("not partial")
+            return
+        }
+        #expect(try box.history.entries().last?.outcome == .partial)
     }
 
     @Test func aClosedAppIsMeasuredAgain() throws {

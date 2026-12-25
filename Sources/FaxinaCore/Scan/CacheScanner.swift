@@ -17,6 +17,8 @@ public struct CacheItem: Sendable, Equatable, Identifiable {
     public var action: ActionKind
     /// Where one of the apps is installed.
     public var appPath: String?
+    /// Names of the installed ones among `bundleIDs`.
+    public var appNames: [String: String]
     public var size: Int64
     public var identity: FileIdentity
     /// Anything that changed after this is not what was measured.
@@ -143,39 +145,48 @@ public struct CacheScanner: Sendable {
             return "não está mais onde deveria"
         }
         guard case .success(let info) = SafetyFS.lstat(path), info.isDirectory else { return "não é uma pasta" }
-        if holdsPersonalData(path) { return "parece guardar dados pessoais, e não só cache" }
-        return nil
+        // What is deleted for good is searched whole.
+        return personalData(path, levels: entry.action == .delete ? .max : 3)
     }
 
     /// Files where browsers keep passwords, history and the like. None belongs in a
     /// cache: a profile kept there by hand must not be taken for one.
     private static let personalFiles: Set<String> = [
         "login data", "login data for account", "history", "bookmarks", "cookies", "web data", "local state",
-        "preferences", "logins.json", "key4.db", "places.sqlite", "cookies.sqlite", "formhistory.sqlite", ".git",
+        "preferences", "logins.json", "key4.db", "places.sqlite", "cookies.sqlite", "formhistory.sqlite", ".git", "prefs.js", "cert9.db",
+        "sessionstore.jsonlz4", "history.db", "indexeddb", "local storage",
     ]
 
-    /// Looks three levels down, as deep as `Firefox/Profiles/<profile>`. What cannot be
-    /// read counts as personal.
-    private func holdsPersonalData(_ path: String) -> Bool {
+    /// Why it may hold more than a cache, or `nil`. Three levels reach a profile in
+    /// `Firefox/Profiles/<profile>`.
+    private func personalData(_ path: String, levels: Int) -> String? {
+        let unreadable = "não foi possível ler tudo o que há nela"
         var level = [path]
-        for depth in 0..<3 {
+        var depth = 0
+        while !level.isEmpty, depth < levels {
+            depth += 1
             var next: [String] = []
             for folder in level {
                 let descriptor = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-                guard descriptor >= 0 else { return true }
+                guard descriptor >= 0 else {
+                    // Removed meanwhile, as caches are all the time.
+                    if errno == ENOENT, folder != path { continue }
+                    return unreadable
+                }
                 defer { close(descriptor) }
                 let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
                 defer { buffer.deallocate() }
                 var found = false
                 let listed = AttributeReader.forEachEntry(of: descriptor, buffer: buffer) { entry in
                     if Self.personalFiles.contains(entry.name.lowercased()) { found = true }
-                    if entry.isDirectory, depth < 2 { next.append(folder + "/" + entry.name) }
+                    if entry.isDirectory { next.append(folder + "/" + entry.name) }
                 }
-                if found || !listed { return true }
+                if found { return "parece guardar dados pessoais, e não só cache" }
+                if !listed { return unreadable }
             }
             level = next
         }
-        return false
+        return nil
     }
 
     private func folders() throws -> [String] {
@@ -227,6 +238,7 @@ public struct CacheScanner: Sendable {
         return .item(
             CacheItem(
                 ruleID: entry.ruleID, name: entry.name, kind: entry.kind, path: path, bundleIDs: entry.bundleIDs,
-                action: entry.action, appPath: entry.appPath, size: size.real, identity: identity, seenAt: now))
+                action: entry.action, appPath: entry.appPath,
+                appNames: entry.appNames, size: size.real, identity: identity, seenAt: now))
     }
 }
