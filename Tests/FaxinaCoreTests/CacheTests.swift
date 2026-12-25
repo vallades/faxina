@@ -296,6 +296,7 @@ extension FileSandbox {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
         process.arguments = ["-f", box.path(caches + "Example/Browser/Default/Cache/data")]
         process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
         try process.run()
         defer {
             process.terminate()

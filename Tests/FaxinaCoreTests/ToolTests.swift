@@ -8,7 +8,7 @@ import Testing
 /// home folder of the test. No real cleaning command runs here, except Git LFS in a
 /// repository made for it.
 private enum Fake {
-    static let header = "#!/bin/sh\nD=$(cd \"$(dirname \"$0\")\" && pwd)\necho \"$(basename \"$0\") $*\" >> \"$D/calls\"\nenv > \"$D/env\"\n"
+    static let header = "#!/bin/sh\nD=$(cd \"$(dirname \"$0\")\" && pwd -P)\necho \"$(basename \"$0\") $*\" >> \"$D/calls\"\nenv > \"$D/env\"\n"
     static let npm = header + """
         case "$*" in
         "config get cache") echo "$HOME/.npm" ;;
@@ -226,7 +226,7 @@ extension FileSandbox {
         let result = try box.toolScanner().scan()
 
         #expect(result.skipped.isEmpty)
-        #expect(result.items.map(\.tool) == [.homebrew, .npm, .pnpm, .uv])
+        try #require(result.items.map(\.tool) == [.homebrew, .npm, .pnpm, .uv])
         #expect(box.calls == [
             "brew --prefix", "brew --cache", "brew cleanup --dry-run", "npm config get cache", "pnpm store path", "uv cache dir",
         ])
@@ -422,8 +422,8 @@ extension FileSandbox {
         #expect(results.map(\.freed) == [3000, 2000, 1500, 1200].map { Int64($0 * 1024) })
         #expect(results.prefix(3).allSatisfy { $0.outcome == .cleaned })
         // uv ended with an error after freeing something.
-        guard case .failed = results[3].outcome else {
-            Issue.record("\(results[3])")
+        guard case .failed = try #require(results.last).outcome else {
+            Issue.record("\(results)")
             return
         }
         for kept in ["home/.npm/keep", "home/Library/pnpm/store/v11/used", "prefix/Cellar/tool/2.0/bin"] {
@@ -481,6 +481,7 @@ extension FileSandbox {
         reader.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
         reader.arguments = ["-f", box.path("home/.npm/_cacache/data"), box.path("prefix/Cellar/tool/1.0/bin")]
         reader.standardOutput = FileHandle.nullDevice
+        reader.standardError = FileHandle.nullDevice
         try reader.run()
         defer { reader.terminate() }
         usleep(500_000)
@@ -496,7 +497,7 @@ extension FileSandbox {
         let cleaner = box.toolCleaner()
         var review = try cleaner.review(try box.toolScanner().scan().items)
         try box.program("prefix/bin/other", "#!/bin/sh\ntouch \"$HOME/ran\"\n")
-        let good = review.items[0]
+        let good = try #require(review.items.first)
         var program = good, arguments = good, directory = good
         program.program = box.path("prefix/bin/other")
         arguments.arguments = ["cache", "clean", "--force", "--cache", "/x"]
@@ -690,6 +691,7 @@ private final class LFSServer {
         let review = try cleaner.review(items)
         // A shorter list than the one of now does not run.
         var partial = review
+        try #require(partial.items.count == 1)
         partial.items[0].removals.removeLast()
         #expect(try cleaner.apply(partial).map(\.outcome) == [.refused("Fica como está: mudou desde a conferência.")])
         #expect(objects(box) == 7)
@@ -748,7 +750,7 @@ private final class LFSServer {
         let scanner = box.toolScanner(roots: ["home/code"])
         let cleaner = box.toolCleaner(scanner)
         let review = try cleaner.review(try scanner.scan().items)
-        #expect(review.items.count == 1)
+        try #require(review.items.first?.removals.isEmpty == false)
         if broken {
             try box.file("server/broken", kilobytes: 1)
         } else {
