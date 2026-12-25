@@ -207,14 +207,13 @@ struct LFSRepository {
     }
 
     /// Lines such as ` * <64 hexadecimal digits> (3.0 MB)`, some of them repeated. `nil`
-    /// when they are not as many as the summary says: `5 local objects, 1 retained, done.`
+    /// when they are not as many as announced: `4 files would be pruned (4.0 MB)`. With
+    /// nothing to delete, there is only `5 local objects, 5 retained, done.`
     static func objects(_ output: String) -> [String]? {
         let lines = output.split(whereSeparator: \.isNewline)
-        guard let summary = lines.last(where: { $0.contains(" local object") && $0.hasSuffix("done.") }) else { return nil }
-        let counts = summary.split(separator: ",").map { $0.split(separator: " ") }
-        guard counts.count == 3, counts[0].count == 3, counts[1].count == 2, counts[1][1] == "retained",
-            let local = Int(counts[0][0]), let retained = Int(counts[1][0])
-        else { return nil }
+        guard lines.contains(where: { $0.contains(" local object") && $0.hasSuffix("done.") }) else { return nil }
+        let announced = lines.filter { $0.contains(" would be pruned") }.map { Int($0.split(separator: " ")[0]) }
+        guard announced.count <= 1, let count = announced.first ?? 0 else { return nil }
         let ids = Set(lines.compactMap { line -> String? in
             let words = line.split(separator: " ")
             guard words.count >= 2, words[0] == "*", words[1].utf8.count == 64,
@@ -222,6 +221,6 @@ struct LFSRepository {
             else { return nil }
             return String(words[1])
         })
-        return ids.count == local - retained ? ids.sorted() : nil
+        return ids.count == count ? ids.sorted() : nil
     }
 }

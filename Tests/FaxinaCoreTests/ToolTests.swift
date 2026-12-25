@@ -689,6 +689,35 @@ private final class LFSServer {
         #expect((results.first?.freed ?? 0) >= item.size ?? 0)
     }
 
+    /// Git LFS counts them as kept, although they are not here.
+    @Test(.enabled(if: lfsProgram != nil)) func filesOfOthersThatWereNotDownloadedDoNotMatter() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        let server = try repository(box, versions: 3)
+        defer { withExtendedLifetime(server) {} }
+        let app = "home/code/app"
+        let before = Set(try #require(FileManager.default.subpaths(atPath: box.path(app + "/.git/lfs/objects"))))
+        let now = ISO8601DateFormatter().string(from: Date())
+        try git(box, app, "checkout", "-q", "-b", "recent")
+        for name in ["b", "c"] { try box.file(app + "/\(name).bin", kilobytes: 900, byte: name.utf8.first!) }
+        try git(box, app, "add", "-A")
+        try git(box, app, date: now, "commit", "-q", "-m", "recent")
+        try git(box, app, "push", "-q", "origin", "recent")
+        try git(box, app, "checkout", "-q", "main")
+        try git(box, app, "branch", "-q", "-D", "recent")
+        for name in try #require(FileManager.default.subpaths(atPath: box.path(app + "/.git/lfs/objects")))
+        where !before.contains(name) && (name as NSString).lastPathComponent.count == 64 {
+            try FileManager.default.removeItem(atPath: box.path(app + "/.git/lfs/objects/" + name))
+        }
+        try #require(objects(box) == 3)
+
+        let scanner = box.toolScanner(roots: ["home/code"])
+        let found = try scanner.scan()
+        #expect(found.skipped.isEmpty && found.items.first?.removals.count == 2)
+        let cleaner = box.toolCleaner(scanner)
+        #expect(try cleaner.apply(try cleaner.review(found.items)).map(\.outcome) == [.cleaned] && objects(box) == 1)
+    }
+
     /// Git LFS takes any folder for a server that has everything.
     @Test(.enabled(if: lfsProgram != nil)) func aFolderInPlaceOfTheServerIsLeftOut() throws {
         let box = try FileSandbox()
@@ -905,11 +934,13 @@ private final class LFSServer {
         let one = " * \(id) (3.0 MB)"
         let other = one.replacingOccurrences(of: "a1", with: "b2")
         let progress = "1 local object, 0 retained  \r3 local objects, 0 retained  \r3 local objects, 1 retained, done.\n"
-        #expect(LFSRepository.objects("2 local objects, 1 retained, done.\n\(one), done.\n * abc (1 B)\n") == [id])
+            + "2 files would be pruned (6.0 MB)  \r\n"
+        #expect(LFSRepository.objects(
+            "2 local objects, 1 retained, done.\n1 file would be pruned (3.0 MB)\n\(one), done.\n * abc (1 B)\n") == [id])
         #expect(LFSRepository.objects(progress + "\(one)   \r\n\(other)   \r\n\(other), done.\n")?.count == 2)
         #expect(LFSRepository.objects("1 local object, 1 retained, done.\n") == [])
         // Not everything was listed, or it is not understood.
-        for output in [progress + one + ", done.\n", one, "", "3 local objects, done.\n", "x local objects, 1 retained, done."] {
+        for output in [progress + one + ", done.\n", one, "", progress, "2 local objects, 1 retained, done.\n\(one), done.\n"] {
             #expect(LFSRepository.objects(output) == nil, "\(output)")
         }
     }

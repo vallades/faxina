@@ -99,6 +99,12 @@ extension Sandbox {
         #expect(ToolText.choice([items[0]]) == "Na escolha: 1 comando. Você vê cada um antes de confirmar.")
     }
 
+    @Test func saysWhereGitLFSRan() {
+        let text = ToolText.ran(item(.gitLFS))
+        #expect(text.hasSuffix(" · na pasta /h") && DisplayText.printable(text) == text)
+        #expect(ToolText.ran(item(.npm)) == "/x/npm cache clean --force")
+    }
+
     @Test func doesNotSayThatThereIsNothingWhenSomethingWasLeftOut() {
         #expect(ToolText.nothing(ToolScanResult()).hasPrefix("Nenhuma das ferramentas"))
         #expect(ToolText.nothing(ToolScanResult(skipped: [Skipped(path: "/x", reason: "y")])).contains("Ignorados"))

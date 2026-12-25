@@ -86,6 +86,11 @@ enum ToolText {
         }
     }
 
+    /// The folder, for what may have the same name as another.
+    static func place(_ item: ToolItem) -> String? {
+        item.tool == .gitLFS ? DisplayText.path(item.directory) : nil
+    }
+
     /// What goes, and what it costs to get it back.
     static func detail(_ item: ToolItem) -> String {
         switch item.tool {
@@ -101,6 +106,11 @@ enum ToolText {
         case .gitLFS:
             item.removals.count == 1 ? "1 arquivo antigo" : "\(item.removals.count) arquivos antigos"
         }
+    }
+
+    /// The command and, for Git LFS, where.
+    static func ran(_ item: ToolItem) -> String {
+        item.command + (place(item).map { " · na pasta " + $0 } ?? "")
     }
 
     static func size(_ item: ToolItem) -> String {
@@ -209,7 +219,7 @@ private struct ToolsResultsView: View {
         let name = ToolText.name(item)
         return HStack(spacing: 10) {
             Toggle(
-                "Escolher \(name)",
+                "Escolher \(ToolText.place(item) ?? name)",
                 isOn: Binding(get: { model.isSelected(item) }, set: { model.set(item, selected: $0) })
             )
             .toggleStyle(.checkbox)
@@ -222,6 +232,13 @@ private struct ToolsResultsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 Text(ToolText.detail(item)).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+                if let place = ToolText.place(item) {
+                    Text(place)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(ToolText.size(item)).font(.system(size: 13, weight: .semibold)).fixedSize()
@@ -326,8 +343,8 @@ struct ToolsConfirmationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
                 .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-            if item.tool == .gitLFS {
-                Text("Na pasta " + DisplayText.path(item.directory)).font(.system(size: 11, design: .monospaced))
+            if let place = ToolText.place(item) {
+                Text("Na pasta " + place).font(.system(size: 11, design: .monospaced))
             }
             Text(ToolText.detail(item) + ".").font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
             if let warning = ToolText.warning(item) {
@@ -383,7 +400,7 @@ struct ToolsDoneView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(results.filter { $0.outcome == .cleaned }, id: \.item.id) {
                         row(
-                            ToolText.name($0.item), $0.item.command, "Liberou " + DisplayText.size($0.freed),
+                            ToolText.name($0.item), ToolText.ran($0.item), "Liberou " + DisplayText.size($0.freed),
                             "checkmark.circle.fill", Theme.lavender)
                     }
                     ForEach(pending, id: \.id) {
@@ -420,11 +437,11 @@ struct ToolsDoneView: View {
                 reason = text + (result.freed > 0 ? " Antes disso, liberou \(DisplayText.size(result.freed))." : "")
             }
             return Pending(
-                id: result.item.id, name: ToolText.name(result.item), detail: result.item.command, reason: reason)
+                id: result.item.id, name: ToolText.name(result.item), detail: ToolText.ran(result.item), reason: reason)
         }
         let missed = review.items.dropFirst(results.count).map {
             Pending(
-                id: $0.id, name: ToolText.name($0), detail: $0.command,
+                id: $0.id, name: ToolText.name($0), detail: ToolText.ran($0),
                 reason: "Não executado: a limpeza parou antes.")
         }
         return failed + missed
