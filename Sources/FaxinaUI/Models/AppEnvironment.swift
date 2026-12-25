@@ -1,5 +1,5 @@
+import AppKit
 import FaxinaCore
-import Foundation
 
 /// What the app reaches outside itself, replaceable in tests.
 public struct AppEnvironment: Sendable {
@@ -17,6 +17,10 @@ public struct AppEnvironment: Sendable {
     public var applications: URL
     /// Of the disk of the home folder.
     public var space: @Sendable () -> DiskSpace?
+    /// Whether an app with this bundle identifier is open.
+    public var isRunning: @Sendable (String) -> Bool
+    /// Asks it to close, as Command-Q does. Never forces.
+    public var quit: @MainActor @Sendable (String) -> Void
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -30,6 +34,12 @@ public struct AppEnvironment: Sendable {
         volumes: @escaping @Sendable () -> [URL] = { TrashScanner.mountedVolumes() },
         applications: URL = URL(fileURLWithPath: "/Applications", isDirectory: true),
         space: (@Sendable () -> DiskSpace?)? = nil,
+        isRunning: @escaping @Sendable (String) -> Bool = {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        },
+        quit: @escaping @MainActor @Sendable (String) -> Void = {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: $0) { app.terminate() }
+        },
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -42,6 +52,8 @@ public struct AppEnvironment: Sendable {
         self.volumes = volumes
         self.applications = applications
         self.space = space ?? { DiskSpace.read(at: home) }
+        self.isRunning = isRunning
+        self.quit = quit
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }

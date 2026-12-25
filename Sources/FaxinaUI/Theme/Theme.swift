@@ -5,6 +5,7 @@ import SwiftUI
 enum Theme {
     static let lavender = Color(red: 0.77, green: 0.69, blue: 1.0)
     static let amber = Color(red: 1.0, green: 0.80, blue: 0.45)
+    static let lime = Color(red: 0.80, green: 0.93, blue: 0.45)
     static let ink = Color(red: 0.11, green: 0.07, blue: 0.25)
     static let text = Color.white
     static let secondaryText = Color.white.opacity(0.72)
@@ -51,6 +52,13 @@ extension Tone {
         ],
         glows: [Color(red: 0.16, green: 0.36, blue: 0.72), Color(red: 0.03, green: 0.42, blue: 0.40)],
         sheet: Color(red: 0.11, green: 0.13, blue: 0.32))
+    static let green = Tone(
+        gradient: [
+            Color(red: 0.19, green: 0.26, blue: 0.05), Color(red: 0.09, green: 0.15, blue: 0.07),
+            Color(red: 0.05, green: 0.08, blue: 0.05),
+        ],
+        glows: [Color(red: 0.36, green: 0.46, blue: 0.05), Color(red: 0.03, green: 0.38, blue: 0.30)],
+        sheet: Color(red: 0.12, green: 0.19, blue: 0.10))
 }
 
 extension Screen {
@@ -59,6 +67,7 @@ extension Screen {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
         case .diskMap: .blue
+        case .junk: .green
         case .home, .projects, .trash, .history, .settings: .purple
         }
     }

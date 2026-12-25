@@ -1,0 +1,10 @@
+[
+  { "id": "chrome", "name": "Google Chrome", "kind": "browser", "path": "Google/Chrome", "bundleIDs": ["com.google.Chrome"] },
+  { "id": "chrome-beta", "name": "Google Chrome Beta", "kind": "browser", "path": "Google/Chrome Beta", "bundleIDs": ["com.google.Chrome.beta"] },
+  { "id": "chrome-dev", "name": "Google Chrome Dev", "kind": "browser", "path": "Google/Chrome Dev", "bundleIDs": ["com.google.Chrome.dev"] },
+  { "id": "chrome-canary", "name": "Google Chrome Canary", "kind": "browser", "path": "Google/Chrome Canary", "bundleIDs": ["com.google.Chrome.canary"] },
+  { "id": "chromium", "name": "Chromium", "kind": "browser", "path": "Chromium", "bundleIDs": ["org.chromium.Chromium"] },
+  { "id": "firefox", "name": "Firefox", "kind": "browser", "path": "Firefox", "bundleIDs": ["org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"] },
+  { "id": "edge", "name": "Microsoft Edge", "kind": "browser", "path": "Microsoft Edge", "bundleIDs": ["com.microsoft.edgemac"] },
+  { "id": "brave", "name": "Brave", "kind": "browser", "path": "BraveSoftware/Brave-Browser", "bundleIDs": ["com.brave.Browser"] }
+]

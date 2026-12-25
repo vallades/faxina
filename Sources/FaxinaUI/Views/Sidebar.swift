@@ -21,7 +21,7 @@ struct Sidebar: View {
         (
             "Limpeza",
             [
-                Entry(title: "Lixo e caches", icon: "eraser"),
+                Entry(title: "Lixo e caches", icon: "eraser", section: .junk),
                 Entry(title: "Lixeiras", icon: "trash", section: .trash),
                 Entry(title: "Downloads", icon: "arrow.down.circle", section: .downloads),
             ]

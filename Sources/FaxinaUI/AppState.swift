@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor @Observable
 public final class AppState {
     public let cleanup: CleanupModel
+    public let junk: JunkModel
     public let files: LargeFilesModel
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
@@ -13,7 +14,7 @@ public final class AppState {
     public let settings: SettingsModel
     public let history: HistoryModel
     /// Something is being removed: not the time to quit or to change protections.
-    public var isActing: Bool { cleanup.isCleaning || isMovingFiles }
+    public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || isMovingFiles }
     public var isMovingFiles: Bool { movers.contains(where: \.isMoving) }
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
@@ -23,6 +24,7 @@ public final class AppState {
 
     public init(environment: AppEnvironment = .live) {
         cleanup = CleanupModel(environment: environment)
+        junk = JunkModel(environment: environment)
         files = LargeFilesModel(environment: environment)
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
@@ -34,6 +36,7 @@ public final class AppState {
         settings.onChange = { [weak self] in
             guard let self else { return }
             cleanup.reset()
+            junk.reset()
             movers.forEach { $0.reset() }
             trash.reset()
             disk.reset()
@@ -42,6 +45,8 @@ public final class AppState {
         // Only one screen removes at a time. None is acting when it asks.
         cleanup.isBlocked = { [weak self] in self?.isActing == true }
         cleanup.onCleaned = { [weak self] in self?.disk.noteRemoval() }
+        junk.isBlocked = { [weak self] in self?.isActing == true }
+        junk.onCleaned = { [weak self] in self?.disk.noteRemoval() }
         let known = KnownCopies()
         for mover in movers {
             mover.isBlocked = { [weak self] in self?.isActing == true }
@@ -59,5 +64,5 @@ public final class AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, projects, trash, downloads, largeFiles, duplicates, diskMap, history, settings
+    case home, projects, junk, trash, downloads, largeFiles, duplicates, diskMap, history, settings
 }

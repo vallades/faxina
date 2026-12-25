@@ -92,6 +92,17 @@ O `DiskScanner` mede a pasta pessoal e `/Applications`, só quando a pessoa pede
 
 O APFS compartilha blocos entre clones, e somar arquivos conta em dobro. O medidor usa o identificador de clone e o tamanho privado de cada arquivo, trata hard links por volume e inode e consulta a posição dos blocos só nos casos que precisam. O resultado é um teto.
 
+## Caches de apps
+
+`CacheScanner` só lê e só olha `~/Library/Caches`. `CacheCleaner` remove, com o mesmo desenho do `Applier`: confere, pede confirmação e confere de novo.
+
+- **O lugar é fixo no código.** Uma regra não sai de `~/Library/Caches`, e a configuração só pode tirar pastas (as protegidas).
+- **Apagar de vez** só com uma regra em `caches.json`: caches que o próprio programa cria de novo. Hoje, só navegadores.
+- **Para a Lixeira**, desmarcadas, as pastas cujo nome é o identificador de um app instalado, como a Apple orienta. O que o app guarda ali não é conhecido.
+- **De fora:** o macOS, os apps da Apple, as pastas que não dá para ligar a um app, links, outros discos e o que tem cara de perfil de navegador (senhas, histórico, favoritos).
+- **App aberto:** nada é removido. A Faxina pergunta antes da conferência, antes de agir e logo antes de remover, e também recusa se algum processo tem arquivo aberto ali. "Encerrar" pede ao app para fechar, sem forçar.
+- **Nova regra:** precisa de documentação do programa, ou de teste, dizendo que ele cria o cache de novo, e de todos os identificadores que escrevem na pasta.
+
 ## O que o macOS permite (sem administrador)
 
 | Dado | Como | Observação |

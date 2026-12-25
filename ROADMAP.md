@@ -11,7 +11,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | 0 | Base | scan somente leitura e projeto aberto | M | — | ✅ |
 | 1 | Apagar com segurança | `faxina apply` | M | 0 | ✅ |
 | 2 | App e fluxo de limpeza | app com interface | G | 1 | ✅ |
-| 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | |
+| 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | falta conferir |
 | 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
 | 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | |
 | 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | |
@@ -69,8 +69,9 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
 ## 4. Limpeza e verificação inteligente
 
-- [ ] Regras de caches de apps e navegadores, logs e instaladores antigos
-- [ ] Avisar quando o app precisa ser fechado
+- [x] Regras de caches de apps e navegadores
+- [ ] Logs e instaladores antigos
+- [x] Avisar quando o app precisa ser fechado
 - [ ] Caches de ferramentas e `git lfs prune` pelos comandos de cada uma
 - [ ] Verificação inteligente: roda os scans e resume num só resultado
 
