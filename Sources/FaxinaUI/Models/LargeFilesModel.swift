@@ -59,10 +59,16 @@ public final class LargeFilesModel: FileMoveModel {
         selection = []
     }
 
+    override func lists(anyOf paths: Set<String>) -> Bool {
+        result?.files.contains { paths.contains($0.path) } == true
+    }
+
     override func remove(_ gone: Set<String>) {
         result?.files.removeAll { gone.contains($0.path) }
-        selection = []
+        selection.subtract(gone)
     }
+
+    override func clearChoice() { selection = [] }
 
     // MARK: - Choice
 

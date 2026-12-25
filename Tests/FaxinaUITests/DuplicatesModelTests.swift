@@ -177,8 +177,85 @@ import Testing
         #expect(state.files.errorMessage == FileMoveModel.blockedMessage)
         // What went is no longer listed there, and the last copy is known as such.
         #expect(state.files.result?.files.map(\.path) == [kept.path])
+        state.files.set(file, selected: true)
+        await state.files.review()
         #expect(state.files.lastCopies == [kept.path])
         #expect(state.duplicates.result?.groups.isEmpty == true && state.duplicates.hasMoved)
+    }
+
+    /// A clone that stayed is still a copy: only the last one of them is the last.
+    @Test func warnsOnlyWhenNoCopyWouldBeLeft() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let content = String(repeating: "x", count: 60_000_000)
+        for name in ["a.mov", "b.mov"] { try box.file("home/Docs/" + name, content) }
+        #expect(clonefile(box.url("home/Docs/a.mov").path, box.url("home/Docs/a2.mov").path, 0) == 0)
+        let state = AppState(environment: box.environment)
+        await state.duplicates.scan()
+        await state.files.scan()
+        let group = try #require(state.duplicates.result?.groups.first)
+        let first = try #require(group.files.first { $0.path.hasSuffix("/a.mov") })
+        state.duplicates.keep(first, in: group)
+        state.duplicates.set(group, selected: true)
+        await state.duplicates.review()
+        #expect(state.duplicates.lastCopies.isEmpty)
+        await state.duplicates.confirm()
+        #expect(!box.exists("home/Docs/b.mov") && box.exists("home/Docs/a2.mov"))
+
+        let files = try #require(state.files.result?.files)
+        #expect(files.count == 2)
+        for file in files { state.files.set(file, selected: true) }
+        await state.files.review()
+        #expect(state.files.lastCopies.count == 2)
+        state.files.cancel()
+
+        state.files.set(first, selected: true)
+        for file in files where file.path != first.path { state.files.set(file, selected: false) }
+        await state.files.review()
+        #expect(state.files.lastCopies.isEmpty)
+        await state.files.confirm()
+        state.files.backToResults()
+
+        let last = try #require(state.files.result?.files.first)
+        state.files.set(last, selected: true)
+        await state.files.review()
+        #expect(state.files.lastCopies == [last.path])
+    }
+
+    @Test func anotherScreenOnlyDropsTheChoicesItTouched() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let model = try model(box)
+        await model.scan()
+        let group = try #require(model.result?.groups.first)
+        model.set(group, selected: true)
+
+        model.note(gone: ["/elsewhere/other.mov"], left: [])
+        #expect(model.selectedGroups.count == 1 && !model.hasMoved)
+
+        await model.review()
+        model.note(gone: ["/elsewhere/other.mov"], left: [])
+        guard case .confirming = model.phase else { Issue.record("still asking"); return }
+        model.note(gone: [group.files[0].path], left: [])
+        #expect(model.phase == .results && model.errorMessage != nil)
+        #expect(model.selectedGroups.isEmpty && model.hasMoved)
+    }
+
+    /// The search had already seen the file when another screen moved it.
+    @Test func whatLeftDuringTheSearchIsNotListed() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let model = LargeFilesModel(environment: box.environment, scannedSize: 1)
+        try box.file("home/Docs/a.mov")
+        try box.file("home/Docs/b.mov")
+        let gone = box.url("home/Docs/a.mov").path
+
+        let search = Task { await model.scan() }
+        while model.phase != .scanning { await Task.yield() }
+        model.note(gone: [gone], left: [])
+        await search.value
+
+        #expect(model.result?.files.map(\.path) == [box.url("home/Docs/b.mov").path])
     }
 
     @Test func aScreenThatIsMovingLocksTheSettings() async throws {

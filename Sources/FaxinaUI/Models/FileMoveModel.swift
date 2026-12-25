@@ -30,10 +30,15 @@ public class FileMoveModel {
     /// Something else is being removed. Two screens at once could each move the copy
     /// that the other one counts on.
     var isBlocked: () -> Bool = { false }
-    /// What left its place, and the copies that stayed because of it.
-    var onMoved: (_ gone: Set<String>, _ stayed: Set<String>) -> Void = { _, _ in }
-    /// Copies that stayed when the others went to the Trash, on any screen.
-    private(set) var lastCopies: Set<String> = []
+    /// What left its place, and what is left of each group of copies it was in.
+    var onMoved: (_ gone: Set<String>, _ left: [Set<String>]) -> Void = { _, _ in }
+    /// Of the files being confirmed, the ones that would leave no copy of a content
+    /// whose other copies already went to the Trash, from any screen.
+    private(set) var lastCopies: [String] = []
+    /// What is left of each group that already lost a copy.
+    private var copiesLeft: [Set<String>] = []
+    /// What other screens moved while this one was looking.
+    private var goneWhileLooking: Set<String> = []
 
     let environment: AppEnvironment
     private var trasher: FileTrasher?
@@ -56,8 +61,12 @@ public class FileMoveModel {
     var hasResults: Bool { false }
     /// Also forgets the choice.
     func forgetResults() {}
-    /// These files left their place. The choice was already acted on.
+    func lists(anyOf paths: Set<String>) -> Bool { false }
+    /// These files left their place. Only the choices they were part of are dropped.
     func remove(_ gone: Set<String>) {}
+    func clearChoice() {}
+    /// By group of copies that would lose some of `gone`, what stays.
+    func copies(leftAfter gone: Set<String>) -> [Set<String>] { [] }
 
     // MARK: - Look
 
@@ -70,6 +79,7 @@ public class FileMoveModel {
         stopScan?()
         let run = start(.scanning)
         forgetResults()
+        goneWhileLooking = []
         do {
             let config = try environment.scanConfig()
             let home = environment.home
@@ -82,6 +92,7 @@ public class FileMoveModel {
             let found = try await task.value
             guard run == generation else { return }
             store(found)
+            if lists(anyOf: goneWhileLooking) { remove(goneWhileLooking) }
             phase = .results
         } catch {
             guard run == generation else { return }
@@ -107,6 +118,7 @@ public class FileMoveModel {
             let review = try await Task.detached { try review(trasher) }.value
             guard run == generation else { return }
             self.trasher = trasher
+            lastCopies = Self.lastCopies(in: review, copiesLeft)
             phase = .confirming(review)
         } catch {
             guard run == generation else { return }
@@ -169,21 +181,47 @@ public class FileMoveModel {
                 case .refused, .failed: false
                 }
             }.map(\.file.path))
+        let left = copies(leftAfter: gone)
         remove(gone)
-        onMoved(gone, Set(gone.compactMap { review.keepers[$0]?.path }))
+        clearChoice()
+        onMoved(gone, left)
         phase = .done(review, results, stoppedEarly: stoppedEarly)
     }
 
-    func noteCopies(gone: Set<String>, stayed: Set<String>) {
-        lastCopies = lastCopies.union(stayed).subtracting(gone)
+    func noteCopies(gone: Set<String>, left: [Set<String>]) {
+        var known = copiesLeft.map { $0.subtracting(gone) }
+        for group in left {
+            let same = known.filter { !$0.isDisjoint(with: group) }
+            known.removeAll { !$0.isDisjoint(with: group) }
+            known.append(same.reduce(group) { $0.union($1) }.subtracting(gone))
+        }
+        copiesLeft = known.filter { !$0.isEmpty }
     }
 
     /// Another screen moved these files: they are no longer listed here.
-    func note(gone: Set<String>, stayed: Set<String>) {
-        noteCopies(gone: gone, stayed: stayed)
-        guard !gone.isEmpty, hasResults else { return }
-        cancel()
+    func note(gone: Set<String>, left: [Set<String>]) {
+        noteCopies(gone: gone, left: left)
+        if case .scanning = phase { goneWhileLooking.formUnion(gone) }
+        guard lists(anyOf: gone) else { return }
+        switch phase {
+        case .checking, .confirming:
+            cancel()
+            errorMessage = "Outra tela moveu arquivos desta lista. Nada foi movido aqui: confira de novo."
+        case .idle, .scanning, .results, .moving, .done:
+            break
+        }
         remove(gone)
+    }
+
+    /// A file with a keeper is no last copy: the keeper was compared with it.
+    private static func lastCopies(in review: FileReview, _ copiesLeft: [Set<String>]) -> [String] {
+        let leaving = Set(review.items.map(\.path).filter { review.keepers[$0] == nil })
+        var info = stat()
+        return copiesLeft.flatMap { group in
+            // One removed outside Faxina does not count as a copy that stays.
+            let there = group.filter { lstat($0, &info) == 0 }
+            return there.isSubset(of: leaving) ? there.sorted() : []
+        }
     }
 
     static let blockedMessage = "Outra tela está removendo itens. Espere terminar e tente de novo."

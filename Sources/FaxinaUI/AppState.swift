@@ -40,13 +40,13 @@ public final class AppState {
         duplicates.isBlocked = { [weak cleanup, weak files] in
             cleanup?.isCleaning == true || files?.isMoving == true
         }
-        files.onMoved = { [weak files, weak duplicates] gone, stayed in
-            files?.noteCopies(gone: gone, stayed: stayed)
-            duplicates?.note(gone: gone, stayed: stayed)
+        files.onMoved = { [weak files, weak duplicates] gone, left in
+            files?.noteCopies(gone: gone, left: left)
+            duplicates?.note(gone: gone, left: left)
         }
-        duplicates.onMoved = { [weak files, weak duplicates] gone, stayed in
-            duplicates?.noteCopies(gone: gone, stayed: stayed)
-            files?.note(gone: gone, stayed: stayed)
+        duplicates.onMoved = { [weak files, weak duplicates] gone, left in
+            duplicates?.noteCopies(gone: gone, left: left)
+            files?.note(gone: gone, left: left)
         }
         settings.load()
         showingOnboarding = settings.needsOnboarding

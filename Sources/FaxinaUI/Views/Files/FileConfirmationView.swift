@@ -29,12 +29,12 @@ struct FileConfirmationView: View {
                 Text("Ficam como estão (\(review.refused.count))").font(.system(size: 13, weight: .bold))
                 rows(review.refused.map { ($0.path, $0.reason, nil) }).frame(maxHeight: 150)
             }
-            let last = review.items.filter { model.lastCopies.contains($0.path) }
+            let last = model.lastCopies
             if !last.isEmpty {
                 Label(
                     last.count == 1
-                        ? "\(DisplayText.path(last[0].path)) é a cópia que ficou de um duplicado: as outras já foram para a Lixeira."
-                        : "\(last.count) destes arquivos são a cópia que ficou de um duplicado: as outras já foram para a Lixeira.",
+                        ? "\(DisplayText.path(last[0])) é a última cópia que a Faxina conferiu: outras já foram para a Lixeira."
+                        : "\(last.count) destes arquivos são as últimas cópias que a Faxina conferiu: outras já foram para a Lixeira.",
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .font(.system(size: 12, weight: .semibold))

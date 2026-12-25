@@ -15,7 +15,7 @@ public final class DuplicatesModel: FileMoveModel {
     public private(set) var result: DuplicateScanResult?
     /// The file whose copies were looked for, instead of every duplicate.
     public private(set) var checkedFile: String?
-    /// Copies already went, so an empty list is good news.
+    /// Copies listed here already went, so an empty list is good news.
     public private(set) var hasMoved = false
     /// Groups whose other copies should go.
     public private(set) var selection: Set<String> = []
@@ -60,12 +60,29 @@ public final class DuplicatesModel: FileMoveModel {
         kept = [:]
     }
 
+    override func lists(anyOf paths: Set<String>) -> Bool {
+        result?.groups.contains { $0.files.contains { paths.contains($0.path) } } == true
+    }
+
+    override func clearChoice() { selection = [] }
+
+    override func copies(leftAfter gone: Set<String>) -> [Set<String>] {
+        (result?.groups ?? []).map { Set($0.files.map(\.path)) }
+            .filter { !$0.isDisjoint(with: gone) }
+            .map { $0.subtracting(gone) }
+    }
+
     /// A group with a single file left is no longer a duplicate.
     override func remove(_ gone: Set<String>) {
-        selection = []
         guard var groups = result?.groups else { return }
-        hasMoved = true
-        for index in groups.indices { groups[index].files.removeAll { gone.contains($0.path) } }
+        for index in groups.indices {
+            let before = groups[index].files.count
+            groups[index].files.removeAll { gone.contains($0.path) }
+            guard groups[index].files.count < before else { continue }
+            hasMoved = true
+            // What was chosen may no longer be what stays.
+            selection.remove(groups[index].id)
+        }
         // The first may have gone from another screen, and with it what tied it to stay.
         groups.removeAll { $0.files.count < 2 || ($0.firstMustStay && $0.files[0].path != $0.id) }
         result?.groups = groups
