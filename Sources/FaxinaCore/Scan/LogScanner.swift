@@ -52,7 +52,7 @@ struct LogScanner: Sendable {
         let place = SafetyFS.join(root)
         if case .failure(let error) = SafetyFS.lstat(place), error.isMissing { return result }
         if let reason = reason(downTo: root) {
-            result.skipped.append(Skipped(path: place, reason: reason))
+            result.skipped.append(Skipped(path: place, reason: reason, unread: true))
             return result
         }
         var files: [String: [FoundFile]] = [:]
@@ -66,7 +66,9 @@ struct LogScanner: Sendable {
             let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
             guard descriptor >= 0 else {
                 // Removed meanwhile.
-                if errno != ENOENT { result.skipped.append(Skipped(path: path, reason: "não foi possível ler a pasta")) }
+                if errno != ENOENT {
+                    result.skipped.append(Skipped(path: path, reason: "não foi possível ler a pasta", unread: true))
+                }
                 continue
             }
             defer { close(descriptor) }
@@ -84,7 +86,10 @@ struct LogScanner: Sendable {
                     files[item.count == root.count + 1 ? "" : item[root.count], default: []].append(file)
                 }
             }
-            if !listed { result.skipped.append(Skipped(path: path, reason: "não foi possível ler tudo o que há nela")) }
+            if !listed {
+                result.skipped.append(
+                    Skipped(path: path, reason: "não foi possível ler tudo o que há nela", unread: true))
+            }
         }
         result.groups = files.map { name, files in
             LogGroup(

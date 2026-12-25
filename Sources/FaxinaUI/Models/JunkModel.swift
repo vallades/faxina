@@ -21,6 +21,10 @@ public final class JunkModel {
 
     public private(set) var phase: Phase = .idle
     public private(set) var found: JunkScanResult?
+    /// When the search that gave `found` ended.
+    private(set) var foundAt: Date?
+    /// The person changed what comes chosen.
+    private(set) var isEdited = false
     /// Paths of the chosen caches, folders of logs and installers, open apps included: they count again once closed.
     private var selection: Set<String> = []
     /// Paths of the caches whose app is open.
@@ -89,6 +93,8 @@ public final class JunkModel {
             // With nothing else to show, the reason is all there is to say.
             if result.isEmpty, let error = result.cacheError { throw error }
             found = result
+            foundAt = Date()
+            isEdited = false
             needsAccess = result.cacheError == .needsAccess
             errorMessage = result.cacheError.map { message(for: $0) }
             open = Set(result.caches.items.filter(isOpen).map(\.path))
@@ -148,7 +154,10 @@ public final class JunkModel {
         open.remove(item.path)
         stale.insert(item.path)
         // Whoever closes an app here wants its cache gone.
-        if item.action == .delete { selection.insert(item.path) }
+        if item.action == .delete {
+            selection.insert(item.path)
+            isEdited = true
+        }
         await measureAgain(item)
     }
 
@@ -186,6 +195,7 @@ public final class JunkModel {
 
     public func set(_ items: [CacheItem], selected: Bool) {
         guard case .results = phase else { return }
+        isEdited = true
         let paths = items.filter(canChoose).map(\.path)
         if selected { selection.formUnion(paths) } else { selection.subtract(paths) }
     }
@@ -197,6 +207,7 @@ public final class JunkModel {
 
     func set(_ id: String, selected: Bool) {
         guard case .results = phase else { return }
+        isEdited = true
         if selected { selection.insert(id) } else { selection.remove(id) }
     }
 
@@ -318,6 +329,11 @@ public final class JunkModel {
             + review.installers.items.dropFirst(results.installers.count).map(\.path)
         return review.refused.map { ($0.path, $0.reason) }
             + missed.map { ($0, "Não processado: a limpeza parou antes.") }
+    }
+
+    /// Every confirmed item went, and none was refused.
+    static func isClean(_ review: JunkReview, _ results: JunkResults, stoppedEarly: Bool) -> Bool {
+        !stoppedEarly && results.count > 0 && kept(review, results).isEmpty && results.rows.allSatisfy(\.outcome.isDone)
     }
 
     /// Gives up what has not acted yet.

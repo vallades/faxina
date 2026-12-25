@@ -102,7 +102,11 @@ public struct CacheScanner: Sendable {
             progress?(entry.name)
             switch try measure(entry, meter) {
             case .item(let item): result.items.append(item)
-            case .skipped(let reason): result.skipped.append(Skipped(path: path(of: entry), reason: reason))
+            case .skipped(let reason):
+                result.skipped.append(
+                    Skipped(
+                        path: path(of: entry), reason: reason,
+                        unread: [Self.cannotRead, Self.cannotReadAll].contains(reason)))
             case .nothing: break
             }
         }
@@ -149,6 +153,9 @@ public struct CacheScanner: Sendable {
         return personalData(path, levels: entry.action == .delete ? .max : 3)
     }
 
+    private static let cannotRead = "não foi possível ler a pasta"
+    private static let cannotReadAll = "não foi possível ler tudo o que há nela"
+
     /// Files where browsers keep passwords, history and the like. None belongs in a
     /// cache: a profile kept there by hand must not be taken for one.
     private static let personalFiles: Set<String> = [
@@ -160,7 +167,6 @@ public struct CacheScanner: Sendable {
     /// Why it may hold more than a cache, or `nil`. Three levels reach a profile in
     /// `Firefox/Profiles/<profile>`.
     private func personalData(_ path: String, levels: Int) -> String? {
-        let unreadable = "não foi possível ler tudo o que há nela"
         var level = [path]
         var depth = 0
         while !level.isEmpty, depth < levels {
@@ -171,7 +177,7 @@ public struct CacheScanner: Sendable {
                 guard descriptor >= 0 else {
                     // Removed meanwhile, as caches are all the time.
                     if errno == ENOENT, folder != path { continue }
-                    return unreadable
+                    return Self.cannotReadAll
                 }
                 defer { close(descriptor) }
                 let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
@@ -182,7 +188,7 @@ public struct CacheScanner: Sendable {
                     if entry.isDirectory { next.append(folder + "/" + entry.name) }
                 }
                 if found { return "parece guardar dados pessoais, e não só cache" }
-                if !listed { return unreadable }
+                if !listed { return Self.cannotReadAll }
             }
             level = next
         }
@@ -230,9 +236,9 @@ public struct CacheScanner: Sendable {
         let now = Date()
         guard let identity = try? PathGuard.identity(of: url),
             let size = try? meter.measure(url, isCancelled: { Task.isCancelled })
-        else { return .skipped("não foi possível ler a pasta") }
+        else { return .skipped(Self.cannotRead) }
         try Task.checkCancellation()
-        guard size.errors == 0 else { return .skipped("não foi possível ler tudo o que há nela") }
+        guard size.errors == 0 else { return .skipped(Self.cannotReadAll) }
         guard size.otherVolumes == 0 else { return .skipped("há outro disco montado dentro dela") }
         guard size.real >= minimumSize else { return .nothing }
         return .item(

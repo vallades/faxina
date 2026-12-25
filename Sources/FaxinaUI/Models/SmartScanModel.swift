@@ -23,8 +23,11 @@ public final class SmartScanModel {
         /// `incomplete`: something could not be read, so there may be more.
         case found(size: Int64, count: Int, incomplete: Bool)
         case searching
-        /// Cleaned after the scan. What is left was not measured.
-        case cleaned
+        /// Cleaned after the scan. What is left was not measured. Not `whole` when some
+        /// of what was confirmed stayed.
+        case cleaned(whole: Bool)
+        /// Things were removed after it was measured, and may have gone there.
+        case outdated
         /// No folder to look in was chosen.
         case noFolder
         case failed(String)
@@ -37,10 +40,18 @@ public final class SmartScanModel {
     /// Something is being removed: what is measured meanwhile would be wrong.
     var isBlocked: () -> Bool = { false }
 
+    /// What `total` leaves out.
+    enum Coverage: Equatable {
+        case complete
+        /// What was left by a cleanup.
+        case afterCleaning
+        /// Something that was not looked at, or could not be read.
+        case partial
+    }
+
+    private var startedAt = Date.distantPast
     private var failures: [Step: String] = [:]
     private var withoutFolder: Set<Step> = []
-    /// The folders of projects, as the configuration has them.
-    private var roots: Set<String> = []
 
     private let environment: AppEnvironment
     private let cleanup: CleanupModel
@@ -77,6 +88,7 @@ public final class SmartScanModel {
         }
         reset()
         let run = generation
+        startedAt = Date()
         for step in Step.allCases {
             phase = .scanning(step)
             let failure = await look(step)
@@ -86,15 +98,14 @@ public final class SmartScanModel {
         phase = .results(Date())
     }
 
-    /// What went wrong, if anything. A screen that is asking something, or removing, is
-    /// left alone, with what it already found.
+    /// What went wrong, if anything. A screen that someone is using is left alone, with
+    /// what it already found.
     private func look(_ step: Step) async -> String? {
         guard !isBusy(step) else { return nil }
         // A broken configuration is explained by the search itself.
         let config = try? environment.scanConfig()
         switch step {
         case .projects:
-            roots = Set(config?.roots ?? [])
             if config?.roots.isEmpty == true {
                 withoutFolder.insert(step)
                 return nil
@@ -118,28 +129,32 @@ public final class SmartScanModel {
         }
     }
 
+    /// Its own search is running, something was chosen there, or it is asking or removing.
     private func isBusy(_ step: Step) -> Bool {
         switch step {
         case .projects:
             switch cleanup.phase {
-            case .checking, .confirming, .cleaning: true
-            case .idle, .scanning, .results, .done: false
+            case .scanning, .checking, .confirming, .cleaning: true
+            case .results: cleanup.isEdited
+            case .idle, .done: false
             }
         case .junk:
             switch junk.phase {
-            case .checking, .confirming, .cleaning: true
-            case .idle, .scanning, .results, .done: false
+            case .scanning, .checking, .confirming, .cleaning: true
+            case .results: junk.isEdited
+            case .idle, .done: false
             }
         case .largeFiles: Self.isBusy(files)
         case .duplicates: Self.isBusy(duplicates)
-        case .trash: false
+        case .trash: trash.phase == .scanning
         }
     }
 
     private static func isBusy(_ model: FileMoveModel) -> Bool {
         switch model.phase {
-        case .checking, .confirming, .moving: true
-        case .idle, .scanning, .results, .done: false
+        case .scanning, .checking, .confirming, .moving: true
+        case .results: model.hasChoice
+        case .idle, .done: false
         }
     }
 
@@ -184,20 +199,23 @@ public final class SmartScanModel {
         switch step {
         case .projects:
             if case .scanning = cleanup.phase { return .searching }
-            if case .done = cleanup.phase { return .cleaned }
+            if case .done(_, let review, let results, let stopped) = cleanup.phase {
+                return .cleaned(whole: CleanupModel.isClean(review, results, stoppedEarly: stopped))
+            }
             guard let plan = cleanup.plan else { return missing(step) }
-            let unread = plan.skipped.contains { roots.contains($0.path) || plan.roots.contains($0.path) }
             return .found(
                 size: plan.candidates.reduce(0) { $0 + $1.realSize }, count: plan.candidates.count,
-                incomplete: unread || plan.roots.isEmpty)
+                incomplete: plan.skipped.contains { $0.unread == true })
         case .junk:
             if case .scanning = junk.phase { return .searching }
-            if case .done = junk.phase { return .cleaned }
+            if case .done(let review, let results, let stopped) = junk.phase {
+                return .cleaned(whole: JunkModel.isClean(review, results, stoppedEarly: stopped))
+            }
             guard let found = junk.found else { return missing(step) }
             return .found(
                 size: found.size,
                 count: found.caches.items.count + found.logs.reduce(0) { $0 + $1.files.count } + found.installers.count,
-                incomplete: found.cacheError != nil)
+                incomplete: found.cacheError != nil || found.skipped.contains { $0.unread == true })
         case .largeFiles:
             if case .scanning = files.phase { return .searching }
             guard let result = files.result else { return missing(step) }
@@ -214,6 +232,7 @@ public final class SmartScanModel {
         case .trash:
             if trash.phase == .scanning { return .searching }
             guard case .results(let found, _) = trash.phase else { return missing(step) }
+            if trash.isOutdated { return .outdated }
             var count = 0
             var complete = true
             for one in found {
@@ -233,14 +252,28 @@ public final class SmartScanModel {
         return failures[step].map(Status.failed) ?? .notChecked
     }
 
+    /// What it shows was found before this smart scan, on its own screen, and left alone.
+    func isFromBefore(_ step: Step) -> Bool {
+        guard case .found = status(of: step) else { return false }
+        let date: Date? =
+            switch step {
+            case .projects: cleanup.plan?.createdAt
+            case .junk: junk.foundAt
+            case .largeFiles: files.foundAt
+            case .duplicates: duplicates.foundAt
+            case .trash: nil
+            }
+        return date.map { $0 < startedAt } ?? false
+    }
+
     /// Projects and junk, the ones that can be made again or that nobody opens. Personal
     /// files are for the person to judge, so they are not promised here.
     var total: Int64 {
         var total: Int64 = 0
-        var folders: [String] = []
+        var folders: [String: Int64] = [:]
         if case .found(let size, _, _) = status(of: .projects), let plan = cleanup.plan {
             total = size
-            folders = plan.candidates.map(\.path)
+            folders = Dictionary(plan.candidates.map { ($0.path, $0.realSize) }, uniquingKeysWith: max)
         }
         if case .found = status(of: .junk), let found = junk.found {
             total += Self.size(of: found, outside: folders)
@@ -248,24 +281,35 @@ public final class SmartScanModel {
         return total
     }
 
-    /// Both parts of `total` were looked at, with nothing left unread.
-    var isTotalComplete: Bool {
-        [Step.projects, .junk].allSatisfy {
-            if case .found(_, _, false) = status(of: $0) { true } else { false }
+    var coverage: Coverage {
+        var result = Coverage.complete
+        for step in [Step.projects, .junk] {
+            switch status(of: step) {
+            case .found(_, _, false): break
+            case .cleaned: if result == .complete { result = .afterCleaning }
+            case .found, .searching, .outdated, .noFolder, .failed, .notChecked: result = .partial
+            }
         }
+        return result
     }
 
-    /// Without what is in one of `folders`, or around it: that already counted.
-    static func size(of junk: JunkScanResult, outside folders: [String]) -> Int64 {
+    /// Without what already counted in `folders`, given with their sizes.
+    static func size(of junk: JunkScanResult, outside folders: [String: Int64]) -> Int64 {
         guard !folders.isEmpty else { return junk.size }
-        let known = Set(folders)
-        var around = Set<String>()
-        for folder in folders { around.formUnion(ancestors(of: folder)) }
+        // What each folder above them has inside that already counted.
+        var inside: [String: Int64] = [:]
+        for (folder, size) in folders {
+            for parent in ancestors(of: folder) { inside[parent, default: 0] += size }
+        }
         func counted(_ path: String) -> Bool {
-            known.contains(path) || around.contains(path) || ancestors(of: path).contains(where: known.contains)
+            folders[path] != nil || ancestors(of: path).contains { folders[$0] != nil }
         }
         var rest = junk
-        rest.caches.items.removeAll { counted($0.path) }
+        rest.caches.items = junk.caches.items.filter { !counted($0.path) }.map { item in
+            var item = item
+            item.size = max(item.size - (inside[item.path] ?? 0), 0)
+            return item
+        }
         for index in rest.logs.indices { rest.logs[index].files.removeAll { counted($0.path) } }
         rest.installers.removeAll { counted($0.file.path) }
         return rest.size

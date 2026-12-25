@@ -126,12 +126,13 @@ struct DependencyWalker: Sendable {
             return visit
         case .failure(.unreadable):
             visit.output.skipped.append(
-                Skipped(path: folder.path, reason: "Não foi possível ler a pasta (sem permissão ou ainda no iCloud): não foi analisada."))
+                Skipped(path: folder.path, reason: "Não foi possível ler a pasta (sem permissão ou ainda no iCloud): não foi analisada.",
+                    unread: true))
             return visit
         }
         if listing.errors > 0 {
             visit.output.skipped.append(
-                Skipped(path: folder.path, reason: "A pasta não pôde ser lida por completo."))
+                Skipped(path: folder.path, reason: "A pasta não pôde ser lida por completo.", unread: true))
         }
 
         // Only real directories: symbolic links are never followed.

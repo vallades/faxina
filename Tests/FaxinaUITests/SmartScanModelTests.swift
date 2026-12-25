@@ -72,7 +72,7 @@ extension Sandbox {
         let projects = plan.candidates.reduce(0) { $0 + $1.realSize }
         #expect(projects > 0 && junk.size > 1_000_000)
         #expect(screens.smart.total == projects + junk.size)
-        #expect(screens.smart.isTotalComplete)
+        #expect(screens.smart.coverage == .complete)
         #expect(screens.smart.status(of: .projects) == .found(size: projects, count: 1, incomplete: false))
         for step in [SmartScanModel.Step.largeFiles, .duplicates, .trash] {
             guard case .found(let size, let count, false) = screens.smart.status(of: step) else {
@@ -121,8 +121,8 @@ extension Sandbox {
         await state.junk.confirm()
 
         #expect(!box.exists("home/Library/Caches/Firefox/Profiles/a/cache2/data"))
-        #expect(state.smart.status(of: .junk) == .cleaned)
-        #expect(state.smart.total == before - junk && !state.smart.isTotalComplete)
+        #expect(state.smart.status(of: .junk) == .cleaned(whole: true))
+        #expect(state.smart.total == before - junk && state.smart.coverage == .afterCleaning)
     }
 
     @Test func cancellingStopsTheSearchThatIsRunning() async throws {
@@ -182,7 +182,7 @@ extension Sandbox {
         await screens.smart.scan()
         await second?.value
 
-        #expect(screens.smart.isTotalComplete)
+        #expect(screens.smart.coverage == .complete)
         guard case .results = screens.smart.phase else {
             Issue.record("the cancelled search got in the way")
             return
@@ -206,7 +206,7 @@ extension Sandbox {
             return
         }
         #expect(!reason.isEmpty)
-        #expect(screens.smart.total > 0 && !screens.smart.isTotalComplete)
+        #expect(screens.smart.total > 0 && screens.smart.coverage == .partial)
         guard case .found(_, 1, false) = screens.smart.status(of: .largeFiles) else {
             Issue.record("\(screens.smart.status(of: .largeFiles))")
             return
@@ -230,7 +230,7 @@ extension Sandbox {
             Issue.record("the junk needs no folder")
             return
         }
-        #expect(!screens.smart.isTotalComplete)
+        #expect(screens.smart.coverage == .partial)
     }
 
     @Test func aBrokenConfigurationIsExplained() async throws {
@@ -244,7 +244,7 @@ extension Sandbox {
         await screens.smart.scan()
 
         for step in SmartScanModel.Step.allCases { #expect(screens.smart.status(of: step) == .failed("quebrada")) }
-        #expect(SmartText.headline(total: 0, complete: screens.smart.isTotalComplete) == "Não deu para medir tudo")
+        #expect(SmartText.headline(total: 0, screens.smart.coverage) == "Não deu para medir tudo")
     }
 
     @Test func aRootThatIsGoneIsNotAnEmptyResult() async throws {
@@ -332,18 +332,225 @@ extension Sandbox {
                 Installer(file: file("/h/Downloads/app/node_modules/x/x.pkg", 2), installedApp: nil),
                 Installer(file: file("/h/Downloads/app/node_modules-2/x.pkg", 3), installedApp: nil),
             ])
-        #expect(SmartScanModel.size(of: junk, outside: []) == 30)
-        #expect(SmartScanModel.size(of: junk, outside: ["/h/Downloads/app/node_modules"]) == 20)
+        #expect(SmartScanModel.size(of: junk, outside: [:]) == 30)
+        #expect(SmartScanModel.size(of: junk, outside: ["/h/Downloads/app/node_modules": 10]) == 20)
+    }
+
+    @Test func aCacheAroundAProjectOnlyLosesWhatAlreadyCounted() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let screens = Screens(box.environment)
+        await screens.junk.scan()
+        let junk = try #require(screens.junk.found)
+        let cache = try #require(junk.caches.items.first)
+        let inside = cache.path + "/app/node_modules"
+        #expect(SmartScanModel.size(of: junk, outside: [inside: 1000]) == junk.size - 1000)
+        #expect(SmartScanModel.size(of: junk, outside: [cache.path + "-2/node_modules": 1000]) == junk.size)
     }
 
     @Test func saysNothingOnlyWhenEverythingWasRead() {
         #expect(SmartText.value(.found(size: 0, count: 0, incomplete: false)) == "Nada")
         #expect(SmartText.value(.found(size: 0, count: 0, incomplete: true)) == "Não deu para ver tudo")
-        #expect(SmartText.headline(total: 0, complete: true).hasPrefix("Nada para limpar"))
+        #expect(SmartText.headline(total: 0, .complete).hasPrefix("Nada para limpar"))
         #expect(!SmartText.detail(.trash, .found(size: 0, count: 0, incomplete: true)).contains("Vazias"))
-        #expect(SmartText.gap(total: 1, complete: true).isEmpty && !SmartText.gap(total: 1, complete: false).isEmpty)
+        #expect(SmartText.gap(total: 1, .complete).isEmpty && !SmartText.gap(total: 1, .partial).isEmpty)
         let now = Date()
         #expect(SmartText.when(now, now: now).hasPrefix("Verificado hoje às "))
         #expect(SmartText.when(now.addingTimeInterval(-3 * 86_400), now: now).hasPrefix("Verificado em "))
+    }
+
+    @Test func nothingIsClaimedAboutFoldersThatWereNotRead() async throws {
+        let box = try Sandbox()
+        let closed = ["work/secret", "home/Downloads", "home/Library/Logs", "home/Docs/closed"]
+        defer {
+            for folder in closed { chmod(box.url(folder).path, 0o755) }
+            box.remove()
+        }
+        for folder in closed { try box.file(folder + "/a") }
+        for folder in closed { try #require(chmod(box.url(folder).path, 0) == 0) }
+        let screens = Screens(box.environment)
+
+        await screens.smart.scan()
+
+        for step in [SmartScanModel.Step.projects, .junk, .largeFiles, .duplicates] {
+            let status = screens.smart.status(of: step)
+            #expect(status == .found(size: 0, count: 0, incomplete: true), "\(step)")
+            #expect(SmartText.value(status) == "Não deu para ver tudo")
+        }
+        #expect(SmartText.headline(total: screens.smart.total, screens.smart.coverage) == "Não deu para medir tudo")
+    }
+
+    @Test func aFolderOfFilesThatIsGoneIsNotAnEmptyResult() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let screens = Screens(box.environment)
+        await screens.smart.scan()
+        #expect(screens.smart.status(of: .largeFiles) == .found(size: 0, count: 0, incomplete: true))
+        #expect(screens.smart.skipped.contains { $0.path == box.url("home/Docs").path })
+    }
+
+    @Test func aMissingRootIsSaidEvenWithAQuestionOpen() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.project("app")
+        var environment = box.environment
+        var config = try environment.scanConfig()
+        config.roots.append(box.url("gone").path)
+        environment.scanConfig = { [config] in config }
+        environment.applyConfig = { [config] in config }
+        let screens = Screens(environment)
+        await screens.cleanup.scan()
+        await screens.cleanup.review()
+        guard case .confirming = screens.cleanup.phase else {
+            Issue.record("no question was asked")
+            return
+        }
+
+        await screens.smart.scan()
+
+        guard case .found(_, 1, true) = screens.smart.status(of: .projects) else {
+            Issue.record("\(screens.smart.status(of: .projects))")
+            return
+        }
+        #expect(screens.smart.coverage == .partial)
+        #expect(screens.smart.isFromBefore(.projects) && !screens.smart.isFromBefore(.junk))
+    }
+
+    @Test func aRefusedCleanupIsNotCalledDone() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        final class Flag: @unchecked Sendable { var isOpen = false }
+        let browser = Flag()
+        var environment = box.environment
+        environment.isRunning = { _ in browser.isOpen }
+        let state = AppState(environment: environment)
+        await state.smart.scan()
+        await state.reviewJunk()
+        browser.isOpen = true
+
+        await state.junk.confirm()
+
+        #expect(box.exists("home/Library/Caches/Firefox/Profiles/a/cache2/data"))
+        #expect(state.smart.status(of: .junk) == .cleaned(whole: false))
+        #expect(SmartText.value(.cleaned(whole: false)) == "Com pendências")
+    }
+
+    @Test func aFinishedCleanupIsNotAFailure() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.file("home/Library/Caches/Firefox/Profiles/a/cache2/data", String(repeating: "x", count: 1_500_000))
+        let state = AppState(environment: box.environment)
+        await state.smart.scan()
+        await state.reviewJunk()
+        await state.junk.confirm()
+        #expect(state.smart.total == 0 && state.smart.coverage == .afterCleaning)
+        #expect(SmartText.headline(total: 0, .afterCleaning) != SmartText.headline(total: 0, .partial))
+    }
+
+    @Test func theTrashIsOldAfterSomethingIsRemoved() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let state = AppState(environment: box.environment)
+        await state.smart.scan()
+        guard case .found = state.smart.status(of: .trash) else {
+            Issue.record("the Trash was not measured")
+            return
+        }
+        await state.reviewJunk()
+        await state.junk.confirm()
+        #expect(state.smart.status(of: .trash) == .outdated)
+        await state.trash.scan()
+        guard case .found = state.smart.status(of: .trash) else {
+            Issue.record("measuring again must count")
+            return
+        }
+    }
+
+    @Test func choicesMadeOnOtherScreensAreKept() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        try box.looseProject("loose")
+        let screens = Screens(box.environment)
+        await screens.cleanup.scan()
+        await screens.junk.scan()
+        await screens.files.scan()
+        await screens.duplicates.scan()
+        let projects = try #require(screens.cleanup.plan).candidates
+        screens.cleanup.set(projects, selected: true)
+        screens.junk.set(try #require(screens.junk.found).caches.items, selected: false)
+        let file = try #require(screens.files.result?.files.first)
+        screens.files.set(file, selected: true)
+        let group = try #require(screens.duplicates.result?.groups.first)
+        screens.duplicates.set(group, selected: true)
+
+        await screens.smart.scan()
+
+        #expect(screens.cleanup.selectedCandidates.count == 2 && projects.count == 2)
+        #expect(screens.junk.selectedCount == 0)
+        #expect(screens.files.selection == [file.path] && screens.duplicates.selection == [group.id])
+        for step in [SmartScanModel.Step.projects, .junk, .largeFiles, .duplicates] {
+            #expect(screens.smart.isFromBefore(step))
+        }
+        #expect(!screens.smart.isFromBefore(.trash))
+    }
+
+    @Test func aResultNobodyTouchedIsMeasuredAgain() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let screens = Screens(box.environment)
+        await screens.smart.scan()
+        await screens.smart.scan()
+        for step in SmartScanModel.Step.allCases { #expect(!screens.smart.isFromBefore(step)) }
+    }
+
+    @Test func aSearchRunningOnItsOwnScreenGoesOn() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let reads = Reads()
+        var environment = box.environment
+        let config = environment.scanConfig
+        environment.scanConfig = {
+            reads.note()
+            return try config()
+        }
+        let screens = Screens(environment)
+        var smart: Task<Void, Never>?
+        reads.at(1) {
+            #expect(screens.cleanup.phase == .scanning)
+            smart = Task { await screens.smart.scan() }
+        }
+        await screens.cleanup.scan()
+        await smart?.value
+        #expect(screens.cleanup.search?.isCancelled == false)
+        #expect(screens.cleanup.plan?.candidates.count == 1)
+    }
+
+    @Test func givingUpStopsTheSearchOfProjects() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.project("app")
+        for giveUp in [CleanupModel.cancel, CleanupModel.reset] {
+            let reads = Reads()
+            var environment = box.environment
+            let config = environment.scanConfig
+            environment.scanConfig = {
+                reads.note()
+                return try config()
+            }
+            let model = CleanupModel(environment: environment)
+            reads.at(1) {
+                #expect(model.phase == .scanning)
+                giveUp(model)()
+            }
+            await model.scan()
+            #expect(model.search?.isCancelled == true)
+            #expect(model.phase == .idle && model.errorMessage == nil)
+        }
     }
 }

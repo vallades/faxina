@@ -83,6 +83,7 @@ public final class LargeFilesModel: FileMoveModel {
     var downloadsPath: String { downloads.resolvingSymlinksInPath().path }
 
     override var hasResults: Bool { result != nil }
+    override var hasChoice: Bool { !selection.isEmpty }
 
     override func forgetResults() {
         result = nil

@@ -142,12 +142,12 @@ A Faxina não apaga nada aqui: quem apaga é o comando de cada ferramenta. `Tool
 
 ## Verificação inteligente
 
-O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha.
+O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha. A medida das Lixeiras não dá para corrigir assim: depois de uma remoção, o cartão pede para verificar de novo.
 
 - **Só lê.** Não marca nem remove nada. "Limpar" abre a confirmação de Lixo e caches, que confere tudo de novo.
 - **O total soma projetos parados e lixo e caches.** Um instalador dentro de uma pasta já contada não entra duas vezes. Arquivos grandes, duplicados e Lixeiras ficam fora da soma.
-- **O que não foi lido é dito.** Uma busca que falha não para as outras, e só aparece "Nada" quando tudo foi lido.
-- **Uma pergunta aberta em outra tela fica como está:** aquela busca não é refeita.
+- **O que não foi lido é dito.** O motor marca em `Skipped.unread` o que ficou de fora por não ter sido lido. "Nada" só aparece quando não há nenhuma marca dessas; as pastas de dentro que você protegeu são escolha sua e não contam. Uma busca que falha não para as outras.
+- **O que você está fazendo em outra tela fica como está.** Se há uma busca rodando, algo que você marcou ou uma pergunta aberta, aquela busca não é refeita, e o cartão diz que o resultado é anterior.
 - **Cancelar** interrompe a busca em andamento. A de projetos lança erro em vez de devolver um plano pela metade. O que as buscas anteriores acharam continua nas telas delas.
 
 ## O que o macOS permite (sem administrador)

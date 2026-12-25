@@ -100,7 +100,8 @@ extension DependencyScanner {
                 skipped.append(
                     Skipped(
                         path: item.match.path,
-                        reason: "Não foi possível determinar a última atividade do projeto."))
+                        reason: "Não foi possível determinar a última atividade do projeto.",
+                        unread: (project?.errors ?? 1) > 0))
                 continue
             }
             guard newest < cutoff else {
@@ -149,12 +150,13 @@ extension DependencyScanner {
         var resolved: [String] = []
         for root in config.roots {
             guard let path = FileSystem.realPath(root), FileSystem.isDirectory(path) else {
-                skipped.append(Skipped(path: root, reason: "Pasta raiz não encontrada ou inacessível."))
+                skipped.append(Skipped(path: root, reason: "Pasta raiz não encontrada ou inacessível.", unread: true))
                 continue
             }
             if protected.covers(path) {
                 skipped.append(
-                    Skipped(path: path, reason: "Caminho protegido pela configuração: não foi analisado."))
+                    Skipped(
+                        path: path, reason: "Caminho protegido pela configuração: não foi analisado.", unread: true))
                 continue
             }
             resolved.append(path)
@@ -218,6 +220,7 @@ extension DependencyScanner {
         let folders = Set(checkouts.flatMap(\.folders)).sorted()
         progress.resetSteps()
         let measured = parallelMap(folders) { folder in
+            if progress.isCancelled { return ProjectActivity(newest: nil, errors: 0) }
             let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff, isCancelled: { progress.isCancelled })
             progress.step(total: folders.count) { "Atividade \($0)/\($1): \(folder)" }
             return activity
@@ -242,7 +245,9 @@ extension DependencyScanner {
     ) -> Verdict {
         let path = item.match.path
         let rule = item.match.rule
-        func skip(_ reason: String) -> Verdict { .skipped(Skipped(path: path, reason: reason)) }
+        func skip(_ reason: String, unread: Bool = false) -> Verdict {
+            .skipped(Skipped(path: path, reason: reason, unread: unread))
+        }
 
         var action = rule.action
         var risk = Risk.low
@@ -299,7 +304,8 @@ extension DependencyScanner {
 
         if activity.errors > 0 {
             return skip(
-                "Parte do projeto (ou de uma worktree dele) não pôde ser lida, então pode haver trabalho recente: foi mantida."
+                "Parte do projeto (ou de uma worktree dele) não pôde ser lida, então pode haver trabalho recente: foi mantida.",
+                unread: true
             )
         }
 
@@ -335,7 +341,8 @@ extension DependencyScanner {
         let meter = RealSizeMeter()
         let ordered = approved.sorted { $0.located.match.path < $1.located.match.path }
         progress.resetSteps()
-        let sizes = parallelMap(ordered) { item in
+        let sizes = parallelMap(ordered) { item -> SizeMeasurement? in
+            if progress.isCancelled { return nil }
             let size = try? meter.measure(url(item.located.match.path)) { progress.isCancelled }
             progress.step(total: ordered.count) { "Medindo \($0)/\($1): \(item.located.match.path)" }
             return size
@@ -346,7 +353,7 @@ extension DependencyScanner {
             let match = item.located.match
             guard let size else {
                 skipped.append(
-                    Skipped(path: match.path, reason: "Não foi possível medir o tamanho da pasta."))
+                    Skipped(path: match.path, reason: "Não foi possível medir o tamanho da pasta.", unread: true))
                 continue
             }
             // Removing the folder would reach into the other volume.

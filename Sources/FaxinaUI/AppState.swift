@@ -52,14 +52,14 @@ public final class AppState {
         // Only one screen removes at a time. None is acting when it asks.
         smart.isBlocked = { [weak self] in self?.isActing == true }
         cleanup.isBlocked = { [weak self] in self?.isActing == true }
-        cleanup.onCleaned = { [weak self] in self?.disk.noteRemoval() }
+        cleanup.onCleaned = { [weak self] in self?.noteRemoval() }
         junk.isBlocked = { [weak self] in self?.isActing == true }
         tools.isBlocked = { [weak self] in self?.isActing == true }
-        tools.onCleaned = { [weak self] in self?.disk.noteRemoval() }
+        tools.onCleaned = { [weak self] in self?.noteRemoval() }
         let known = KnownCopies()
         junk.known = known
         junk.onCleaned = { [weak self] gone in
-            self?.disk.noteRemoval()
+            self?.noteRemoval()
             self?.movers.forEach { $0.note(gone: gone) }
         }
         for mover in movers {
@@ -67,7 +67,7 @@ public final class AppState {
             mover.known = known
             mover.onMoved = { [weak self, weak mover] gone in
                 guard let self else { return }
-                disk.noteRemoval()
+                noteRemoval()
                 junk.note(gone: gone)
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
@@ -78,6 +78,12 @@ public final class AppState {
 }
 
 extension AppState {
+    /// What was measured of the disk and of the Trash is no longer how they are.
+    private func noteRemoval() {
+        disk.noteRemoval()
+        trash.noteRemoval()
+    }
+
     /// From the smart scan to the question of "Lixo e caches". Nothing is cleaned here:
     /// that takes the confirmation of that screen.
     func reviewJunk() async {

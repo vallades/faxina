@@ -49,15 +49,15 @@ struct InstallerScanner: Sendable {
         do {
             scope = try Self.scope(config, home: home)
         } catch {
-            result.skipped.append(Skipped(path: folder, reason: "é um link para um lugar que a Faxina não mexe"))
+            result.skipped.append(Skipped(path: folder, reason: "é um link para um lugar que a Faxina não mexe", unread: true))
             return result
         }
         let found = try Remover.withoutDownloads {
             try FileScanner(config: scope, minimumSize: minimumSize, home: home).walk(progress: nil)
         }
         result.skipped =
-            found.refusedRoots.map { Skipped(path: $0.path, reason: $0.reason) }
-            + found.unreadable.map { Skipped(path: $0, reason: "não foi possível ler a pasta") }
+            found.refusedRoots.map { Skipped(path: $0.path, reason: $0.reason, unread: true) }
+            + found.unreadable.map { Skipped(path: $0, reason: "não foi possível ler a pasta", unread: true) }
         let old = Date(timeIntervalSinceNow: -Self.minimumAge)
         let files = found.files.filter { file in
             // A copy may keep an old date, so the day it arrived counts too.

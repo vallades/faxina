@@ -49,8 +49,13 @@ struct SmartScanView: View {
                             if index == position {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Image(systemName: index < position ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(index < position ? Theme.lavender : Theme.secondaryText)
+                                let warns = index < position && SmartText.needsAttention(model.status(of: step))
+                                Image(
+                                    systemName: warns
+                                        ? "exclamationmark.circle" : index < position ? "checkmark.circle.fill" : "circle"
+                                )
+                                .foregroundStyle(
+                                    warns ? Theme.amber : index < position ? Theme.lavender : Theme.secondaryText)
                             }
                         }
                         .frame(width: 20, height: 20)
@@ -118,7 +123,7 @@ private struct SmartResultsView: View {
     private var header: some View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(SmartText.headline(total: model.total, complete: model.isTotalComplete))
+                Text(SmartText.headline(total: model.total, model.coverage))
                     .font(.system(size: 16, weight: .semibold))
                 if model.total > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -126,7 +131,7 @@ private struct SmartResultsView: View {
                         Text(DisplayText.size(model.total)).font(.system(size: 52, weight: .bold)).monospacedDigit()
                     }
                 }
-                Text(SmartText.when(date) + SmartText.gap(total: model.total, complete: model.isTotalComplete))
+                Text(SmartText.when(date) + SmartText.gap(total: model.total, model.coverage))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -143,6 +148,7 @@ private struct SmartResultsView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: steps.count), spacing: 12) {
             ForEach(steps, id: \.self) { step in
                 let status = model.status(of: step)
+                let detail = SmartText.detail(step, status, old: model.isFromBefore(step))
                 Button {
                     state.section = step.section
                 } label: {
@@ -162,12 +168,12 @@ private struct SmartResultsView: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text(SmartText.detail(step, status))
+                        Text(detail)
                             .font(.system(size: 12))
                             .foregroundStyle(SmartText.needsAttention(status) ? Theme.amber : Theme.secondaryText)
                             .lineLimit(prominent ? 2 : 3, reservesSpace: true)
                             .multilineTextAlignment(.leading)
-                            .help(SmartText.detail(step, status))
+                            .help(detail)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .card(padding: 16)
@@ -253,19 +259,28 @@ extension SmartScanModel.Step {
         case .idle: introduction
         case .scanning(let step): "Verificando agora: \(step.title)."
         case .results(let date):
-            headline(total: model.total, complete: model.isTotalComplete)
+            headline(total: model.total, model.coverage)
                 + (model.total > 0 ? " " + CleanupText.upTo(model.total) : "") + ". " + when(date)
         }
     }
 
-    static func headline(total: Int64, complete: Bool) -> String {
+    static func headline(total: Int64, _ coverage: SmartScanModel.Coverage) -> String {
         if total > 0 { return "Dá para recuperar" }
-        return complete ? "Nada para limpar em projetos, lixo e caches" : "Não deu para medir tudo"
+        return switch coverage {
+        case .complete: "Nada para limpar em projetos, lixo e caches"
+        case .afterCleaning: "Verifique de novo para medir o que sobrou"
+        case .partial: "Não deu para medir tudo"
+        }
     }
 
     /// The headline already says so when there is no total.
-    static func gap(total: Int64, complete: Bool) -> String {
-        total > 0 && !complete ? " Projetos ou lixo ficaram, em parte, fora desta conta." : ""
+    static func gap(total: Int64, _ coverage: SmartScanModel.Coverage) -> String {
+        guard total > 0 else { return "" }
+        return switch coverage {
+        case .complete: ""
+        case .afterCleaning: " O que sobrou da limpeza não entra nesta conta."
+        case .partial: " Projetos ou lixo ficaram, em parte, fora desta conta."
+        }
     }
 
     static func when(_ date: Date, now: Date = Date()) -> String {
@@ -279,11 +294,16 @@ extension SmartScanModel.Step {
         case .found(_, 0, let incomplete): incomplete ? "Não deu para ver tudo" : "Nada"
         case .found(let size, _, _): CleanupText.upTo(size)
         case .searching: "Procurando…"
-        case .cleaned: "Limpeza feita"
+        case .cleaned(let whole): whole ? "Limpeza concluída" : "Com pendências"
+        case .outdated: "Mudou depois"
         case .noFolder: "Sem pasta escolhida"
         case .failed: "Não deu para verificar"
         case .notChecked: "Não verificado"
         }
+    }
+
+    static func detail(_ step: SmartScanModel.Step, _ status: Status, old: Bool) -> String {
+        detail(step, status) + (old ? " Resultado anterior a esta verificação." : "")
     }
 
     static func detail(_ step: SmartScanModel.Step, _ status: Status) -> String {
@@ -291,9 +311,11 @@ extension SmartScanModel.Step {
         // "Nenhum" would be more than what is known.
         case .found(_, 0, true): "Parte não pôde ser lida, então pode haver algo."
         case .found(_, let count, let incomplete):
-            found(step, count) + (incomplete ? ". Parte não pôde ser lida, então pode haver mais." : "")
+            found(step, count) + "." + (incomplete ? " Parte não pôde ser lida, então pode haver mais." : "")
         case .searching: "O resultado aparece aqui quando terminar."
-        case .cleaned: "Verifique de novo para ver o que sobrou."
+        case .cleaned(true): "Verifique de novo para ver o que sobrou."
+        case .cleaned(false): "Nem tudo saiu. Abra para ver o que ficou."
+        case .outdated: "Algo foi removido depois da medição. Verifique de novo."
         case .noFolder: "Abra para escolher onde procurar."
         case .failed(let reason): reason
         case .notChecked: "Verifique de novo, ou abra para procurar só aqui."
@@ -303,8 +325,8 @@ extension SmartScanModel.Step {
     static func needsAttention(_ status: Status) -> Bool {
         switch status {
         case .found(_, _, let incomplete): incomplete
-        case .noFolder, .failed: true
-        case .searching, .cleaned, .notChecked: false
+        case .noFolder, .failed, .cleaned(false): true
+        case .searching, .cleaned(true), .outdated, .notChecked: false
         }
     }
 

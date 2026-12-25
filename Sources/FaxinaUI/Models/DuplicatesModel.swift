@@ -53,6 +53,7 @@ public final class DuplicatesModel: FileMoveModel {
     }
 
     override var hasResults: Bool { result != nil }
+    override var hasChoice: Bool { !selection.isEmpty || !kept.isEmpty }
 
     override func forgetResults() {
         result = nil

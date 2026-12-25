@@ -23,6 +23,8 @@ public final class CleanupModel {
     public private(set) var phase: Phase = .idle
     /// Paths of the chosen folders.
     public private(set) var selection: Set<String> = []
+    /// The person changed what comes chosen.
+    private(set) var isEdited = false
     /// The last thing the engine said it was doing, in Portuguese.
     public private(set) var progress = ""
     public var errorMessage: String?
@@ -33,7 +35,8 @@ public final class CleanupModel {
 
     private let environment: AppEnvironment
     private var applier: Applier?
-    private var stopScan: (() -> Void)?
+    /// The search that is running, or the last one.
+    private(set) var search: Task<Plan, any Error>?
     /// Changes whenever what is running stops mattering.
     private var generation = 0
 
@@ -58,16 +61,17 @@ public final class CleanupModel {
 
     public func scan() async {
         guard !isCleaning else { return }
-        stopScan?()
+        search?.cancel()
         let run = start(.scanning)
         do {
             let config = try environment.scanConfig()
             try ConfigStore.validate(config)
             let report = reporter(run)
             let task = Task.detached { try await DependencyScanner(config: config).scan(progress: report) }
-            stopScan = { task.cancel() }
+            search = task
             let plan = try await task.value
             guard run == generation else { return }
+            isEdited = false
             selection = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
             phase = .results(plan)
             // As the command line does, so that `faxina show` can read it.
@@ -96,6 +100,7 @@ public final class CleanupModel {
 
     public func set(_ candidates: [Candidate], selected: Bool) {
         guard case .results = phase else { return }
+        isEdited = true
         if selected {
             selection.formUnion(candidates.map(\.path))
         } else {
@@ -184,11 +189,16 @@ public final class CleanupModel {
             }
     }
 
+    /// Every confirmed folder went, and none was refused.
+    static func isClean(_ review: Review, _ results: [ApplyResult], stoppedEarly: Bool) -> Bool {
+        !stoppedEarly && !results.isEmpty && kept(review, results).isEmpty && results.allSatisfy(\.outcome.isDone)
+    }
+
     /// Gives up what has not acted yet. Removing cannot be interrupted here.
     public func cancel() {
         switch phase {
         case .scanning:
-            stopScan?()
+            search?.cancel()
             _ = start(.idle)
         case .checking(let plan), .confirming(let plan, _):
             _ = start(.results(plan))
@@ -201,7 +211,7 @@ public final class CleanupModel {
     /// Forgets the results, after the configuration changed.
     public func reset() {
         guard !isCleaning else { return }
-        stopScan?()
+        search?.cancel()
         _ = start(.idle)
         applier = nil
         selection = []
@@ -221,6 +231,16 @@ public final class CleanupModel {
                 guard let self, run == self.generation else { return }
                 self.progress = DisplayText.printable(text)
             }
+        }
+    }
+}
+
+extension ApplyResult.Outcome {
+    /// It left its place whole.
+    var isDone: Bool {
+        switch self {
+        case .deleted, .trashed: true
+        case .partial, .refused, .failed: false
         }
     }
 }
