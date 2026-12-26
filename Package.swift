@@ -20,10 +20,11 @@ let package = Package(
         .executableTarget(
             name: "faxina",
             dependencies: [
-                "FaxinaCore",
+                "FaxinaCore", "FaxinaMCP",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
+        .target(name: "FaxinaMCP", dependencies: ["FaxinaCore"]),
         .target(
             name: "FaxinaUI",
             dependencies: ["FaxinaCore"],
@@ -34,6 +35,7 @@ let package = Package(
         ),
         .executableTarget(name: "FaxinaApp", dependencies: ["FaxinaUI"]),
         .testTarget(name: "FaxinaCoreTests", dependencies: ["FaxinaCore"]),
+        .testTarget(name: "FaxinaMCPTests", dependencies: ["FaxinaMCP", "FaxinaCore", "faxina"]),
         .testTarget(name: "FaxinaUITests", dependencies: ["FaxinaUI", "FaxinaCore"]),
     ]
 )

@@ -46,7 +46,7 @@ Mais detalhes em [docs/arquitetura.md](docs/arquitetura.md).
 3. Na dúvida (Git não responde, caminho estranho, permissão negada), a pasta fica de fora.
 4. Links simbólicos não são seguidos.
 5. Mudança em proteção ou em ação sobre o disco vem com teste.
-6. Nenhum dado do usuário sai do Mac. A única exceção é a busca de atualizações: só quando a pessoa pede, e a tela diz antes quem será consultado e o que fica sabendo.
+6. Nenhum dado do usuário sai do Mac. Há três exceções, e a pessoa é avisada antes: a busca de atualizações e a limpeza do Git LFS, só quando ela pede, e o `faxina mcp`, só se ela ligar, que responde a um assistente com uma [lista fechada de informações](docs/arquitetura.md#assistentes).
 7. Dependência externa nova precisa ser discutida antes.
 
 ## Sobre direitos autorais

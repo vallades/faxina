@@ -71,6 +71,25 @@ faxina config [--config <arquivo>]
 
 Imprime em JSON a configuração efetiva, com os caminhos já expandidos.
 
+## `faxina mcp`
+
+```sh
+faxina mcp --enable
+faxina mcp --disable
+```
+
+Servidor para assistentes que falam o Model Context Protocol, como o Claude Code. Eles podem ver o espaço em disco, procurar projetos parados nas pastas de `roots` e montar planos. **Nenhuma ferramenta remove nada:** você confere e aplica com `faxina apply`.
+
+Vem desligado. `--enable` explica o que passa a sair do seu Mac e pede confirmação; `--disable` vale na hora, também para quem já está conectado. Depois de ligar, diga ao assistente onde está o programa. No Claude Code:
+
+```sh
+claude mcp add faxina -- /caminho/para/faxina mcp
+```
+
+Se o assistente também usa o seu Terminal, não aprove nele o comando `faxina apply`: ele poderia confirmar sozinho. O que cada ferramenta faz e o que é enviado está na [arquitetura](arquitetura.md#assistentes).
+
+## Sobre os planos
+
 Os planos guardam caminhos locais da sua máquina. Revise antes de compartilhar.
 
 ## Sobre os tamanhos

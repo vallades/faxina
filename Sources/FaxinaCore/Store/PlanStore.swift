@@ -53,6 +53,29 @@ public struct PlanStore: Sendable {
         return url
     }
 
+    /// Never takes the place of another plan: with the id taken, the plan gets a new one.
+    public func saveNew(_ plan: Plan) throws -> Plan {
+        var plan = plan
+        for _ in 0..<20 {
+            // Whole before it has its name, as in `save`.
+            let draft = directory.appendingPathComponent(".\(UUID().uuidString)")
+            defer { unlink(draft.path) }
+            do {
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try Self.encoder().encode(plan).write(to: draft, options: .withoutOverwriting)
+            } catch {
+                throw PlanStoreError.saveFailed(path: directory.path, detail: SystemMessage.describe(error))
+            }
+            if link(draft.path, fileURL(for: plan.id).path) == 0 { return plan }
+            guard errno == EEXIST else {
+                throw PlanStoreError.saveFailed(path: directory.path, detail: SystemMessage.describe(errno: errno))
+            }
+            plan.id = DependencyScanner.planID(at: Date())
+        }
+        throw PlanStoreError.saveFailed(path: directory.path, detail: SystemMessage.describe(errno: EEXIST))
+    }
+
     /// `reference` is a plan id or a file path; `nil` loads the most recent plan.
     public func load(_ reference: String?) throws -> Plan {
         guard let reference else { return try read(newest()) }
@@ -65,6 +88,34 @@ public struct PlanStore: Sendable {
             throw PlanStoreError.notFound(reference)
         }
         return try read(URL(fileURLWithPath: path))
+    }
+
+    /// A plan saved here by a scan, for whoever may not choose a file to read: `id` is never
+    /// a path, and links are not followed.
+    public func load(id: String) throws -> Plan {
+        guard Self.isScanID(id) else { throw PlanStoreError.invalidID(id) }
+        let url = fileURL(for: id)
+        let data: Data?
+        do {
+            data = try OwnFile(url: url, largest: 16_000_000).load()
+        } catch {
+            throw PlanStoreError.invalidPlan(
+                path: url.path, detail: (error as? OwnFile.Problem)?.detail ?? SystemMessage.describe(error))
+        }
+        guard let data else { throw PlanStoreError.notFound(id) }
+        let plan = try decode(data, from: url)
+        guard plan.id == id else {
+            throw PlanStoreError.invalidPlan(path: url.path, detail: "o arquivo é de outro plano")
+        }
+        return plan
+    }
+
+    /// The form of `DependencyScanner.planID`.
+    private static func isScanID(_ id: String) -> Bool {
+        let parts = id.utf8.split(separator: UInt8(ascii: "-"), omittingEmptySubsequences: false)
+        let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+        return parts.map(\.count) == [8, 6, 4] && parts.prefix(2).allSatisfy { $0.allSatisfy(digits.contains) }
+            && parts[2].allSatisfy { digits.contains($0) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0) }
     }
 
     private func fileURL(for id: String) -> URL {
@@ -99,7 +150,16 @@ public struct PlanStore: Sendable {
 
     private func read(_ url: URL) throws -> Plan {
         do {
-            let data = try Data(contentsOf: url)
+            return try decode(Data(contentsOf: url), from: url)
+        } catch let error as PlanStoreError {
+            throw error
+        } catch {
+            throw PlanStoreError.invalidPlan(path: url.path, detail: SystemMessage.describe(error))
+        }
+    }
+
+    private func decode(_ data: Data, from url: URL) throws -> Plan {
+        do {
             let decoder = Self.decoder()
             // Checked first: another version may not even decode as `Plan`.
             let version = try decoder.decode(Version.self, from: data).version

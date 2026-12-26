@@ -53,6 +53,21 @@ public struct Candidate: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+extension Candidate {
+    /// Deleting for good needs both the plan and the current scan to call it
+    /// safe; everything else goes to the Trash.
+    public static func removal(planned: Candidate, current: Candidate) -> ActionKind? {
+        let removals: Set<ActionKind> = [.delete, .trash]
+        guard removals.contains(planned.action), removals.contains(current.action) else { return nil }
+        let certain = planned.action == .delete && current.action == .delete
+            && planned.risk == .low && current.risk == .low
+        return certain ? .delete : .trash
+    }
+
+    /// What `apply` would do with it: only certain things are deleted for good.
+    public var proposedAction: ActionKind { Self.removal(planned: self, current: self) ?? action }
+}
+
 public struct Skipped: Codable, Sendable, Equatable {
     public var path: String
     public var reason: String
@@ -69,6 +84,8 @@ public struct Skipped: Codable, Sendable, Equatable {
 
 public struct Plan: Codable, Sendable, Identifiable, Equatable {
     public static let currentVersion = 1
+    /// `origin` of the plans put together by an assistant.
+    public static let assistantOrigin = "assistant"
 
     public var version: Int
     public var id: String
@@ -76,10 +93,13 @@ public struct Plan: Codable, Sendable, Identifiable, Equatable {
     public var roots: [String]
     public var candidates: [Candidate]
     public var skipped: [Skipped]
+    /// Who chose what is in it. Absent when it is all that a scan found, and in plans
+    /// saved before this existed.
+    public var origin: String?
 
     public init(
         version: Int = Plan.currentVersion, id: String, createdAt: Date, roots: [String],
-        candidates: [Candidate], skipped: [Skipped]
+        candidates: [Candidate], skipped: [Skipped], origin: String? = nil
     ) {
         self.version = version
         self.id = id
@@ -87,5 +107,6 @@ public struct Plan: Codable, Sendable, Identifiable, Equatable {
         self.roots = roots
         self.candidates = candidates
         self.skipped = skipped
+        self.origin = origin
     }
 }

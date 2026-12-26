@@ -105,7 +105,7 @@ public struct Applier: Sendable {
                 refuse("A pasta mudou desde o scan.")
                 continue
             }
-            guard let action = Self.action(planned: planned, current: current) else {
+            guard let action = Candidate.removal(planned: planned, current: current) else {
                 refuse("Esta ação ainda não é suportada.")
                 continue
             }
@@ -251,16 +251,6 @@ public struct Applier: Sendable {
         } catch {
             throw HistoryFailure(detail: Self.describe(error), outcome: outcome)
         }
-    }
-
-    /// Deleting for good needs both the plan and the current scan to call it
-    /// safe; everything else goes to the Trash.
-    public static func action(planned: Candidate, current: Candidate) -> ActionKind? {
-        let removals: Set<ActionKind> = [.delete, .trash]
-        guard removals.contains(planned.action), removals.contains(current.action) else { return nil }
-        let certain = planned.action == .delete && current.action == .delete
-            && planned.risk == .low && current.risk == .low
-        return certain ? .delete : .trash
     }
 
     private static func busy(_ processes: InUseSnapshot, _ candidate: Candidate) -> String? {

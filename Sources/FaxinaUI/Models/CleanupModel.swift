@@ -96,7 +96,7 @@ public final class CleanupModel {
 
     /// What would be done with it: only certain things are deleted for good.
     public nonisolated static func action(for candidate: Candidate) -> ActionKind {
-        Applier.action(planned: candidate, current: candidate) ?? candidate.action
+        candidate.proposedAction
     }
 
     public func isSelected(_ candidate: Candidate) -> Bool {

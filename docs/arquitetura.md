@@ -23,7 +23,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 
 **Regra central: scan só lê e gera um plano; só o `apply` mexe no disco, e só no que está no plano.**
 
-| Pasta | Responsabilidade | Situação |
+| Pasta de `FaxinaCore` | Responsabilidade | Situação |
 |---|---|---|
 | `Model/` | regra, item candidato, plano | pronto |
 | `Scan/` | percorrer pastas e decidir se um projeto está parado | pronto para desenvolvimento, arquivos pessoais e mapa do disco |
@@ -352,6 +352,27 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 ### Abrir com o Mac
 
 `SMAppService` registra o app nos itens de início da pessoa, sem administrador. Ajustes mostra o que o macOS responde, e não o que foi pedido, e leva a Itens de Início quando ele recusa ou bloqueia. Aberta assim, a Faxina reconhece o evento de início de sessão e fica só na barra de menus.
+
+## Assistentes
+
+`faxina mcp` é um servidor do [Model Context Protocol](https://modelcontextprotocol.io) por entrada e saída: o assistente abre o programa e conversa com ele, sem rede do lado da Faxina. O módulo `FaxinaMCP` é separado e não usa nada do que remove, move ou acessa a rede; um teste lê o código dele para garantir. Fala a revisão 2026-07-28 do protocolo e as anteriores que começam com `initialize`. Não usa biblioteca, porque a oficial exige um macOS mais novo que o mínimo da Faxina.
+
+| Ferramenta | O que faz | Limite |
+|---|---|---|
+| `espaco_em_disco` | total e livre | só números |
+| `procurar_projetos_parados` | a mesma varredura do `scan`, salva num plano | só dentro de `roots`; mais dias parado, nunca menos. Uma pasta pedida filtra o resultado, sem mudar a varredura |
+| `ver_plano` | itens de um plano, em páginas | só pelo identificador, nunca um caminho |
+| `montar_plano` | um plano novo com parte dos itens de outro | só tira itens |
+
+- **Desligado até a pessoa ligar**, com `faxina mcp --enable`, que explica o que sai do Mac e pede confirmação num terminal. A escolha fica em `~/.faxina/assistants.json` e é lida no começo de cada pedido e de novo antes de salvar e de responder. Se houver outra coisa no lugar do arquivo, conta como desligado.
+- **Um plano só restringe.** O `apply` refaz a varredura e pede confirmação, como em qualquer plano. O que o assistente montou leva `origin: "assistant"` e a data da varredura original, para que uma pasta mudada depois dela seja recusada.
+- **A configuração de agora vale para um plano de antes.** O que passou a ser protegido, saiu das raízes, não existe mais ou não bate com o próprio identificador não é mostrado nem entra em outro plano.
+
+**O que o assistente recebe.** Ele pode rodar na internet, então isto é o que sai do Mac: o caminho de cada pasta, com `~` no lugar da pasta pessoal, o tipo, o tamanho, há quantos dias está parada, como recriar e se seria apagada ou iria para a Lixeira; quantas pastas ficaram de fora e quantas não foram lidas, sem dizer quais; o tamanho e o espaço livre do disco. `Answer` monta a resposta campo a campo: os motivos e os erros do motor citam caminhos completos e nunca são repassados. Os nomes das pastas vão como são: se você pôs o seu nome numa delas, como `site-ana`, ele aparece.
+
+**Nomes de pastas são texto de terceiros** e podem trazer uma ordem disfarçada. Vão dentro de JSON, sem caracteres invisíveis e com tamanho limitado, e as instruções do servidor dizem que são dados. No pior caso, o assistente monta um plano ruim, que a pessoa vê antes de confirmar.
+
+**O que a Faxina não tem como impedir:** um assistente com acesso ao Terminal pode rodar `faxina apply` e confirmar sozinho. Não aprove esse comando no assistente. As permissões de pasta do macOS são as do programa que abriu o servidor.
 
 ## O que o macOS permite (sem administrador)
 
