@@ -199,6 +199,37 @@ extension Sandbox {
         #expect(model.pending.isEmpty && !box.exists("home/Library/Caches/org.example.notes"))
     }
 
+    /// Refused before the question, it is not in what was confirmed.
+    @Test func whatWasInUseWhenCheckingCanBeTriedAgain() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.fill()
+        let folder = "home/Library/Caches/org.example.notes"
+        let file = box.url(folder + "/aberto").path
+        try Data("x".utf8).write(to: URL(fileURLWithPath: file))
+        let model = UninstallModel(environment: box.environment)
+        await model.scan()
+        model.set(try item(model, "Notas"), selected: true)
+        let tail = Process()
+        tail.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
+        tail.arguments = ["-f", file]
+        tail.standardOutput = FileHandle.nullDevice
+        try tail.run()
+        defer { tail.terminate() }
+        let limit = Date() + 10
+        while try InUseGuard().snapshot().users(of: file, project: file).isEmpty { try #require(Date() < limit) }
+        await model.review()
+        guard case .confirming(let review) = model.phase else { return #expect(Bool(false)) }
+        #expect(review.refused.count == 1)
+        await model.confirm()
+        #expect(model.pending.map(\.leftovers) == [[box.url(folder).path]])
+        tail.terminate()
+        tail.waitUntilExit()
+        await model.reviewPending()
+        await model.confirm()
+        #expect(model.pending.isEmpty && !box.exists(folder))
+    }
+
     @Test func whatIsBlockedCannotBeChosen() async throws {
         let box = try Sandbox()
         defer { box.remove() }

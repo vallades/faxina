@@ -49,5 +49,6 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Não há mais pasta raiz padrão: o primeiro `scan` pergunta qual analisar, ou use `--root`.
 
 ### Corrigido
+- Desinstalar: o que você salva no app com a confirmação aberta não vai mais junto para a Lixeira, e o que ficou por estar em uso pode ser tentado de novo. Se uma atualização puser o app de volta no meio, os agentes dele voltam a rodar.
 - Alterações não commitadas em uma worktree ligada agora contam como atividade de todo o repositório.
 - Criar, renomear ou remover arquivos agora conta como atividade, mesmo quando as datas dos arquivos são antigas. Se não der para ler parte do projeto, a pasta fica.

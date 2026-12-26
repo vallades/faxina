@@ -50,6 +50,10 @@ public final class UninstallModel {
 
     private let environment: AppEnvironment
     private var uninstaller: AppUninstaller?
+    /// What the person chose, with what was refused when checking: in the question on
+    /// screen, and in the last one that was confirmed.
+    private var asking: [UninstallChoice] = []
+    private var asked: [UninstallChoice] = []
     /// Where giving up the question leads.
     private var before = Phase.idle
     private var stopScan: (() -> Void)?
@@ -219,6 +223,7 @@ public final class UninstallModel {
             let review = try await task.value
             guard run == generation else { return }
             self.uninstaller = uninstaller
+            asking = choices
             phase = .confirming(review)
         } catch {
             guard run == generation else { return }
@@ -247,6 +252,7 @@ public final class UninstallModel {
             errorMessage = message(for: error)
             return
         }
+        asked = asking
         let run = start(.moving(review))
         self.uninstaller = nil
         isStopping = false
@@ -300,11 +306,11 @@ public final class UninstallModel {
 
     /// Leftovers of apps that did leave: something was writing to them, or it was stopped.
     var pending: [UninstallChoice] {
-        guard case .done(let review, let results, _) = phase else { return [] }
-        let moved = Set(results.rows.filter(\.outcome.didRemove).map(\.path))
-        return review.items.compactMap { item in
-            let left = Set(item.leftovers.map(\.path)).subtracting(moved)
-            return left.isEmpty || Self.exists(item.app.path) ? nil : UninstallChoice(app: item.app, leftovers: left)
+        guard case .done = phase else { return [] }
+        return asked.compactMap { choice in
+            // Whatever kept it here, when checking or when moving.
+            let left = choice.leftovers.filter(Self.exists)
+            return left.isEmpty || Self.exists(choice.app.path) ? nil : UninstallChoice(app: choice.app, leftovers: left)
         }
     }
 

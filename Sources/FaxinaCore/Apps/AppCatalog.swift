@@ -134,7 +134,7 @@ struct AppCatalog: Sendable {
 
     /// Extensions and helper apps, in the places where they go.
     private static func inner(_ app: String) -> [String] {
-        ["PlugIns", "Extensions", "XPCServices", "Helpers", "Frameworks", "Library/LoginItems"].flatMap { place in
+        ["PlugIns", "Extensions", "XPCServices", "Helpers", "Frameworks", "Library/LoginItems", "Resources", "MacOS", "SharedSupport"].flatMap { place in
             let folder = app + "/Contents/" + place
             return names(folder).filter { ["appex", "app", "xpc"].contains(($0 as NSString).pathExtension.lowercased()) }
                 .map { folder + "/" + $0 }

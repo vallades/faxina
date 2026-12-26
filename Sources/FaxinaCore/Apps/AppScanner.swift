@@ -292,7 +292,7 @@ public struct AppScanner: Sendable {
         if names.contains(where: { name in
             ids.contains { name.lowercased() == $0.lowercased() || name.lowercased().hasPrefix($0.lowercased() + ".") }
         }) { return true }
-        let arguments = plist["ProgramArguments"] as? [String] ?? []
+        let arguments = (plist["ProgramArguments"] as? [String] ?? []) + [plist["Program"] as? String].compactMap { $0 }
         let bundle = "/" + ((app.path as NSString).lastPathComponent).lowercased() + "/"
         return arguments.contains { argument in
             let argument = "/" + argument.lowercased() + "/"
