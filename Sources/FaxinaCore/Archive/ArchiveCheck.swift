@@ -69,6 +69,9 @@ public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
         switch self {
         case .refused(let detail), .protected(let detail): detail
         case .nameTaken(let name): "Já existe “\(DisplayText.printable(name))” nessa pasta do HD. Escolha outro nome."
+        case .leftover(let path, nil):
+            "Já existe “\(DisplayText.printable((path as NSString).lastPathComponent))” nessa pasta do HD, e não dá para "
+                + "continuar dali. Escolha outro nome, ou apague essa pasta no Finder."
         case .leftover(let path, _):
             "Uma cópia que não terminou ainda está no HD: \(DisplayText.printable((path as NSString).lastPathComponent))."
         case .interrupted(let detail, _): detail
