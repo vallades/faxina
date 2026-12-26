@@ -50,7 +50,7 @@ public struct LaunchControl: Sendable {
         @Sendable func ask(_ arguments: [String], accepting: Set<Int32> = [0]) throws -> ProcessRunner.Output {
             let answer = try ProcessRunner.run(
                 executableURL: URL(fileURLWithPath: "/bin/launchctl"), arguments: arguments,
-                environment: ["PATH": "/usr/bin:/bin"], directory: URL(fileURLWithPath: "/"), timeout: 20)
+                environment: ["PATH": "/usr/bin:/bin"], directory: URL(fileURLWithPath: "/"), timeout: 40)
             guard accepting.contains(answer.status) else { throw Failure(status: answer.status) }
             return answer
         }
@@ -69,7 +69,8 @@ public struct LaunchControl: Sendable {
                 guard isSame(loaded, file) else { throw Failure("outro programa usa o mesmo nome") }
                 // 36: it is ending. 3 and 113: it ended by itself.
                 _ = try ask(["bootout", domain + "/" + label], accepting: [0, 3, 36, 113])
-                let limit = ContinuousClock.now + .seconds(10)
+                // By default macOS waits 20 seconds before ending it by force.
+                let limit = ContinuousClock.now + .seconds(25)
                 while try source(label) != nil {
                     guard ContinuousClock.now < limit else { throw Failure("o agente demorou demais para parar") }
                     Thread.sleep(forTimeInterval: 0.1)

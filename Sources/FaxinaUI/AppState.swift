@@ -28,6 +28,7 @@ public final class AppState {
     let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
     public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles || isChangingItem }
+    public var isUninstalling: Bool { uninstall.isMoving }
     public var isChangingItem: Bool { launchItems.changing != nil }
     public var isMovingFiles: Bool { uninstall.isMoving || movers.contains(where: \.isMoving) }
     /// Every screen that moves personal files.

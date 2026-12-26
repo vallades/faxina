@@ -188,9 +188,14 @@ public struct AppUninstaller: Sendable {
         }
         progress?(item.app.name)
         var leftovers = item.leftovers
-        if !item.isGone {
-            var stopped: [Leftover] = []
-            defer { restart(stopped, of: item, &results) }
+        var stopped: [Stopped] = []
+        defer { restart(stopped, of: item, &results) }
+        if item.isGone {
+            // First, or what they have open would be refused. Each one is asked again later.
+            if let now = try scanner.refresh(item.app, measures: false), now.isGone {
+                _ = try stopAgents(item, now, &leftovers, &stopped)
+            }
+        } else {
             let refusal = try prepare(item, &leftovers, &stopped)
             let outcome: ApplyResult.Outcome =
                 if let refusal { .refused(refusal) } else {
@@ -211,7 +216,7 @@ public struct AppUninstaller: Sendable {
             let now = ContinuousClock.now
             let fresh = try scanner.refresh(item.app, measures: false)
             guard fresh?.isGone != false else { return nil }
-            let proposed = Dictionary(uniqueKeysWithValues: (fresh?.leftovers ?? []).map { ($0.path, $0) })
+            let proposed = Dictionary((fresh?.leftovers ?? []).map { ($0.path, $0) }) { first, _ in first }
             let processes = try inUse.snapshot()
             asked = (processes, proposed, now)
             return (processes, proposed)
@@ -233,7 +238,7 @@ public struct AppUninstaller: Sendable {
                     if leftover.kind == .agent {
                         // Its label is the one that was asked about just now.
                         guard proposed.identity == leftover.identity, let label = proposed.label else { return Self.changed }
-                        if item.isGone { _ = try agents.stop(label, leftover.path) }
+                        if item.isGone, try agents.stop(label, leftover.path) { stopped.append(Stopped(agent: proposed, isSure: true)) }
                     }
                     return refusal(leftover, now.processes)
                 } catch is CancellationError {
@@ -248,15 +253,32 @@ public struct AppUninstaller: Sendable {
         }
     }
 
+    private struct Stopped {
+        var agent: Leftover
+        /// Otherwise the request failed, and it may have stopped all the same.
+        var isSure: Bool
+    }
+
     /// Looks at the app again, and stops its agents. Says why it must stay, or `nil`.
+    private func prepare(_ item: AppItem, _ leftovers: inout [Leftover], _ stopped: inout [Stopped]) throws -> String? {
+        if item.app.ids.contains(where: isRunning) { return Self.isOpen }
+        guard let now = try scanner.refresh(item.app, measures: false), now.identity == item.identity else { return Self.changed }
+        if let reason = scanner.reason(now.app) { return "Fica como está: \(reason)." }
+        return try stopAgents(item, now, &leftovers, &stopped)
+    }
+
+    /// Kinds that only the app writes. The rest may have work of the person, saved while the
+    /// question was on screen: with a change, it stays, and the person is asked again.
+    private static let refreshable: Set<Leftover.Kind> = [.preferences, .cache, .web, .logs, .state]
+
+    /// Says why one did not stop, or `nil`.
     ///
     /// - Parameters:
     ///   - leftovers: what the agents wrote until they ended is taken into account.
     ///   - stopped: the ones to start again if the app stays, even when stopping failed.
-    private func prepare(_ item: AppItem, _ leftovers: inout [Leftover], _ stopped: inout [Leftover]) throws -> String? {
-        if item.app.ids.contains(where: isRunning) { return Self.isOpen }
-        guard let now = try scanner.refresh(item.app, measures: false), now.identity == item.identity else { return Self.changed }
-        if let reason = scanner.reason(now.app) { return "Fica como está: \(reason)." }
+    private func stopAgents(
+        _ item: AppItem, _ now: AppItem, _ leftovers: inout [Leftover], _ stopped: inout [Stopped]
+    ) throws -> String? {
         let chosen = item.leftovers.filter { $0.kind == .agent }
         guard !chosen.isEmpty else { return nil }
         for agent in chosen {
@@ -264,20 +286,22 @@ public struct AppUninstaller: Sendable {
                 fresh.identity == agent.identity, let label = fresh.label
             else { return Self.changed }
             do {
-                if try agents.stop(label, agent.path) { stopped.append(fresh) }
+                if try agents.stop(label, agent.path) { stopped.append(Stopped(agent: fresh, isSure: true)) }
             } catch {
-                // It may have stopped all the same.
-                stopped.append(fresh)
+                stopped.append(Stopped(agent: fresh, isSure: false))
                 return "Um agente dele não parou: \(Self.describe(error))."
             }
         }
         guard !stopped.isEmpty else { return nil }
         waitForEnd(of: item.app.path)
-        // Only what the agents wrote: another folder in the same place does not count.
         let after = try scanner.refresh(item.app, measures: false)?.leftovers ?? []
-        for index in leftovers.indices where leftovers[index].kind != .agent {
-            guard let fresh = after.first(where: { $0.path == leftovers[index].path }),
-                fresh.identity.device == leftovers[index].identity.device, fresh.identity.inode == leftovers[index].identity.inode
+        for index in leftovers.indices where Self.refreshable.contains(leftovers[index].kind) {
+            let seen = leftovers[index]
+            // Another folder in the same place does not count. A file of preferences is
+            // another one each time that macOS writes it.
+            guard let fresh = after.first(where: { $0.path == seen.path }), fresh.kind == seen.kind, fresh.isFolder == seen.isFolder,
+                fresh.identity.device == seen.identity.device,
+                fresh.identity.inode == seen.identity.inode || seen.kind == .preferences && !seen.isFolder
             else { continue }
             leftovers[index].identity = fresh.identity
             leftovers[index].seenAt = fresh.seenAt
@@ -285,18 +309,19 @@ public struct AppUninstaller: Sendable {
         return nil
     }
 
-    /// The app stays, so it goes on working as before. What counts is what is on the disk,
-    /// not how the uninstall ended.
-    private func restart(_ stopped: [Leftover], of item: AppItem, _ results: inout UninstallResults) {
-        guard !stopped.isEmpty, case .success(let info) = SafetyFS.lstat(item.app.path), let identity = item.identity,
-            info.id.device == identity.device, info.id.inode == identity.inode
-        else { return }
-        for agent in stopped {
-            guard let label = agent.label else { continue }
-            do {
-                try agents.start(label, agent.path)
-            } catch {
-                results.notes.append("O agente \(label) parou e não voltou agora. Ele volta quando você entrar de novo no Mac.")
+    /// With an app in its place, this one or the one that an update put there, it goes on
+    /// working as before. What counts is what is on the disk, not how the uninstall ended.
+    private func restart(_ stopped: [Stopped], of item: AppItem, _ results: inout UninstallResults) {
+        guard !stopped.isEmpty, case .success(let info) = SafetyFS.lstat(item.app.path), info.isDirectory else { return }
+        for one in stopped {
+            // Its file may have gone to the Trash, or be another by now.
+            guard let label = one.agent.label, let job = LaunchControl.Job(contentsOf: one.agent.path), job.label == label,
+                job.isInside(item.app.path)
+            else { continue }
+            let hasStarted = (try? agents.start(label, one.agent.path)) != nil
+            if !hasStarted || !one.isSure {
+                results.notes.append(
+                    "O agente \(label) pode ter ficado parado. Se ele estava ligado, volta quando você entrar de novo no Mac.")
             }
         }
     }
