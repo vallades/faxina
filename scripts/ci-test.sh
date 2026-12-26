@@ -6,11 +6,13 @@ cd "$(dirname "$0")/.."
 limit="${TEST_LIMIT_SECONDS:-600}"
 
 # Os testes da interface esperam por tarefas do Swift, e os do motor ocupam por minutos todas as
-# threads delas. Por isso rodam em processos separados, um depois do outro.
+# threads delas. Os do servidor para assistentes seguram algumas de propósito. Por isso rodam em
+# processos separados, um depois do outro.
 run_tests() {
     local result=0
     swift test --skip-build --filter '^FaxinaUITests\.' || result=1
-    swift test --skip-build --skip '^FaxinaUITests\.' || result=1
+    swift test --skip-build --filter '^FaxinaMCPTests\.' || result=1
+    swift test --skip-build --skip '^Faxina(UI|MCP)Tests\.' || result=1
     return "$result"
 }
 run_tests &
