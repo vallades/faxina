@@ -42,7 +42,7 @@ public final class BatteryModel {
 
     func readCharge() async {
         let read = environment.monitor.charge
-        charge = await Task.detached { read() }.value
+        charge = await waiting(for: read)
         hasReadCharge = true
     }
 

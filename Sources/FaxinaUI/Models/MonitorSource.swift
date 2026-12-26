@@ -72,7 +72,8 @@ public struct MonitorSource: Sendable {
         })
 }
 
-/// For what waits on another program: the threads of `Task` are few, and shared with the rest.
+/// Work that must not wait for the rest, or that waits on another program: the threads of
+/// `Task` are as few as the cores, and a search keeps them busy.
 func waiting<Value: Sendable>(for work: @escaping @Sendable () -> Value) async -> Value {
     await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .utility).async { continuation.resume(returning: work()) }
