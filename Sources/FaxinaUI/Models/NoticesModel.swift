@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 public final class NoticesModel {
     /// Asked for only when the person turns the notifications on.
-    private(set) var status = Notifier.Status.notAsked
+    private(set) var status: Notifier.Status?
     private(set) var isAsking = false
     private(set) var settings: NoticeSettings
     public var errorMessage: String?
@@ -31,9 +31,16 @@ public final class NoticesModel {
         preference = environment.noticePreference
         settings = preference.load()
         self.alerts = alerts
-        let withdraw = notifier.withdraw
-        // One that is no longer true, or that the person already dealt with.
-        alerts.onChange = { kinds in withdraw((kinds.isEmpty ? [Self.together] : []) + AlertKind.allCases.filter { !kinds.contains($0) }.map(\.rawValue)) }
+        alerts.onChange = { [weak self] _ in self?.withdrawOld() }
+    }
+
+    /// Those that are no longer true, or that the person already dealt with. Also those
+    /// from the last time Faxina was open.
+    func withdrawOld() {
+        let kinds = alerts.visible
+        notifier.withdraw(
+            AlertKind.allCases.filter { !kinds.contains($0) }.map(\.rawValue)
+                + (kinds.contains(where: \.isUrgent) ? [] : [Self.together]))
     }
 
     /// The choice may have changed in the system settings.
@@ -46,23 +53,32 @@ public final class NoticesModel {
         guard !isAsking, isOn != settings.isOn else { return }
         errorMessage = nil
         if isOn {
-            isAsking = true
-            defer { isAsking = false }
-            do {
-                let isAllowed = try await notifier.ask()
-                await readStatus()
-                guard isAllowed else { return }
-            } catch {
-                await readStatus()
-                // Refused by the person is an answer. Anything else needs an explanation.
-                if status != .denied { errorMessage = NoticeText.failure }
-                return
-            }
+            guard await ask() else { return }
             // Those are on screen right now.
-            alerts.markTold(alerts.untold(now: now()), now: now())
+            alerts.markTold(alerts.visible, sent: false, now: now())
         }
         settings.isOn = isOn
         preference.save(settings)
+        if !isOn { notifier.withdraw(AlertKind.allCases.map(\.rawValue) + [Self.together]) }
+    }
+
+    /// Also when macOS forgot the answer, which happens to an app that was built again.
+    @discardableResult
+    func ask() async -> Bool {
+        guard !isAsking else { return false }
+        isAsking = true
+        defer { isAsking = false }
+        errorMessage = nil
+        do {
+            let isAllowed = try await notifier.ask()
+            await readStatus()
+            return isAllowed
+        } catch {
+            await readStatus()
+            // Refused by the person is an answer. Anything else needs an explanation.
+            if status != .denied { errorMessage = NoticeText.failure }
+            return false
+        }
     }
 
     /// Asked for by the person, to see how it looks: not subject to the quiet hours.
@@ -78,18 +94,20 @@ public final class NoticesModel {
     /// still there.
     func tell() async {
         guard settings.isOn, !isTelling, !quiet.contains(now()) else { return }
-        let kinds = alerts.untold(now: now())
-        guard !kinds.isEmpty else { return }
+        guard !alerts.untold(now: now()).isEmpty else { return }
         isTelling = true
         defer { isTelling = false }
         await readStatus()
-        guard status == .allowed else { return }
+        // Much may have changed while macOS answered.
+        let kinds = alerts.untold(now: now())
+        guard status == .allowed, settings.isOn, !kinds.isEmpty else { return }
+        let notice = NoticeText.notice(kinds)
         do {
-            try await notifier.send(NoticeText.notice(kinds))
+            try await notifier.send(notice)
             alerts.markTold(kinds, now: now())
-            // Dismissed, or over, while it was on its way.
-            let left = alerts.visible
-            if kinds.allSatisfy({ !left.contains($0) }) { notifier.withdraw([NoticeText.notice(kinds).id]) }
+            // Dismissed, over or turned off while it was on its way.
+            withdrawOld()
+            if !settings.isOn { notifier.withdraw([notice.id]) }
         } catch {
             // It stays for the next round.
         }
@@ -112,7 +130,7 @@ enum NoticeText {
     static func notice(_ kinds: [AlertKind]) -> Notice {
         guard let kind = kinds.first, kinds.count == 1 else {
             return Notice(
-                id: NoticesModel.together, title: "\(kinds.count) alertas esperam por você",
+                id: NoticesModel.together, title: "Há alertas esperando por você",
                 body: "Abra a Faxina para ver o que fazer.")
         }
         return Notice(id: kind.rawValue, title: AlertText.title(kind), body: body(kind))

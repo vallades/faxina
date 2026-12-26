@@ -99,7 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func hasWindow(besides closing: NSWindow? = nil) -> Bool {
-        NSApp.windows.contains { $0 !== closing && $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }
+        // A minimized window cannot become the main one.
+        NSApp.windows.contains { $0 !== closing && ($0.isMiniaturized || $0.canBecomeMain && $0.isVisible) }
     }
 
     /// Quitting during a removal would leave a folder half removed.
@@ -121,13 +122,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate: UNUserNotificationCenterDelegate {
-    /// With the window in front, the alert is already in the sidebar.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let isTest = notification.request.identifier == Notifier.testID
+        let id = notification.request.identifier
         let isSeen = await MainActor.run { NSApp.isActive && Self.hasWindow() }
-        return isSeen && !isTest ? [] : [.banner, .list]
+        return Notifier.presentation(of: id, isSeen: isSeen)
     }
 
     nonisolated func userNotificationCenter(

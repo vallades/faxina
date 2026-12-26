@@ -46,7 +46,7 @@ O app grava `roots`, `fileRoots`, `protectedPaths` e `idleDays` em `~/.faxina/co
 
 `scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
 
-No app ainda entram os **Alertas** (limites, agenda e notificações).
+No app ainda entra a **agenda** de verificações.
 
 ## Segurança na hora de agir
 
@@ -206,12 +206,12 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 
 `Notifier` é a única parte que fala com o `UserNotifications`, e nos testes é trocada. A permissão só é pedida quando a pessoa liga os avisos.
 
-- **Só disco e memória.** Bateria e Lixeira esperam na tela. Cada alerta gera um aviso, e cada tipo, no máximo um a cada 24 horas, mesmo que passe e volte. O que surge ao mesmo tempo vira um aviso só, que leva à tela Alertas.
+- **Só disco e memória.** Bateria e Lixeira esperam na tela. Cada alerta gera um aviso, e cada tipo, no máximo um a cada 24 horas, mesmo que passe e volte. Se `alerts.json` não puder ser gravado, isso só vale até a Faxina ser reaberta. O que surge ao mesmo tempo vira um aviso só, que leva à tela Alertas.
 - **Silêncio** pela hora local, das 22h às 8h por padrão. O que surgir nesse período é avisado no fim, se ainda valer.
 - **O texto é fixo**, sem nomes nem medidas, porque pode aparecer na tela bloqueada.
-- **Clicar só abre a tela.** Não há botão no aviso. Dispensar o alerta, ou ele passar, retira o aviso da Central de Notificações.
-- **Com a janela em primeiro plano** o aviso não aparece, porque o alerta já está no menu lateral.
-- **Assinatura:** o macOS só aceita avisos de um `.app` assinado. A assinatura local muda a cada build, e ele pode pedir a permissão de novo. Um certificado em `FAXINA_SIGN_IDENTITY` evita isso.
+- **Clicar só abre a tela.** Não há botão no aviso. Dispensar o alerta, ou ele passar, retira o aviso da Central de Notificações. O mesmo acontece ao desligar os avisos.
+- **Com a janela em primeiro plano** o aviso vai só para a Central de Notificações, porque o alerta já está no menu lateral.
+- **Assinatura:** o macOS só aceita avisos de um `.app` assinado. A assinatura local muda a cada build, e ele pode esquecer a permissão: Ajustes mostra isso e pede de novo. Um certificado em `FAXINA_SIGN_IDENTITY` evita isso.
 
 ## O que o macOS permite (sem administrador)
 

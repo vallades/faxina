@@ -99,7 +99,10 @@ public final class AppState {
 
 extension AppState {
     /// From here on something runs once a minute, with or without a window.
-    public func start() { rounds.start() }
+    public func start() {
+        notices.withdrawOld()
+        rounds.start()
+    }
 
     /// The free space, the record of the day and the alerts.
     func goAround() async {
@@ -112,7 +115,10 @@ extension AppState {
     }
 
     /// From a click on a notification.
-    public func open(notice id: String) { section = NoticesModel.screen(for: id) }
+    public func open(notice id: String) {
+        showingOnboarding = false
+        section = NoticesModel.screen(for: id)
+    }
 
     func checkAlerts() async {
         await alerts.check(space: disk.space, capacity: battery.health?.capacity ?? battery.days.last?.capacity)

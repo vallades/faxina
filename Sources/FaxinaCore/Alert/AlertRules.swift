@@ -173,17 +173,26 @@ public enum AlertRules {
     public static func untold(_ book: AlertBook, now: Date) -> [AlertKind] {
         book.visible.filter { kind in
             guard kind.isUrgent, book.alerts[kind]?.told == nil else { return false }
+            // The alert stays for some minutes after the pressure is gone, or after the Mac
+            // slept. That is not enough to interrupt someone.
+            if kind == .memory {
+                guard let streak = book.memory, streak.isHigh, streak.last.timeIntervalSince(streak.since) >= memoryWait
+                else { return false }
+            }
             // One from the future was left by a clock that was ahead.
             guard let last = book.told[kind], last <= now else { return true }
             return now.timeIntervalSince(last) >= 86_400
         }
     }
 
-    public static func markTold(_ kinds: [AlertKind], in book: AlertBook, now: Date) -> AlertBook {
+    /// Not `sent`: the person was looking at them, and nothing was used of the one a day.
+    public static func markTold(
+        _ kinds: [AlertKind], in book: AlertBook, sent: Bool = true, now: Date
+    ) -> AlertBook {
         var next = book
         for kind in kinds {
             next.alerts[kind]?.told = now
-            next.told[kind] = now
+            if sent { next.told[kind] = now }
         }
         return next
     }

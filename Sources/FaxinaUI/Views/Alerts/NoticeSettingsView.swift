@@ -22,16 +22,23 @@ struct NoticeSettingsView: View {
                     Task { await model.setOn(isOn) }
                 }))
                 .toggleStyle(.switch).labelsHidden()
-                .disabled(model.isAsking)
+                .disabled(model.isAsking || model.status == .unavailable && !model.settings.isOn)
             }
-            if model.status == .denied {
-                HStack(spacing: 12) {
-                    Text("O macOS está bloqueando os avisos da Faxina. Libere em Ajustes do Sistema, em Notificações.")
-                        .font(.system(size: 12))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Abrir Ajustes do Sistema") { Self.openPane() }.buttonStyle(CapsuleButtonStyle())
-                }
+            switch model.status {
+            case .denied:
+                problem(
+                    "O macOS está bloqueando os avisos da Faxina. Libere em Ajustes do Sistema, em Notificações.",
+                    "Abrir Ajustes do Sistema"
+                ) { Self.openPane() }
+            case .notAsked where model.settings.isOn && !model.isAsking:
+                problem(
+                    "O macOS precisa da sua permissão de novo. Isso acontece quando a Faxina é compilada outra vez.",
+                    "Permitir"
+                ) { Task { await model.ask() } }
+            case .unavailable:
+                Text("Só funciona com a Faxina aberta como aplicativo, montado por scripts/build-app.sh.")
+                    .font(.system(size: 12))
+            default: EmptyView()
             }
             if let message = model.errorMessage {
                 ErrorBanner(message: message) { model.errorMessage = nil }
@@ -45,6 +52,16 @@ struct NoticeSettingsView: View {
                 await model.readStatus()
                 try? await Task.sleep(for: .seconds(3))
             }
+        }
+    }
+
+    private func problem(_ text: String, _ title: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(text)
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(title, action: action).buttonStyle(CapsuleButtonStyle())
         }
     }
 

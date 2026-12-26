@@ -63,8 +63,16 @@ public struct Notifier: Sendable {
         },
         withdraw: { ids in
             guard isAvailable else { return }
+            // One just accepted may still be on its way.
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         })
+
+    /// With the window in front, the alert is already in the sidebar: it only goes to the
+    /// list, for whoever left the Mac like that.
+    public static func presentation(of id: String, isSeen: Bool) -> UNNotificationPresentationOptions {
+        isSeen && id != testID ? [.list] : [.banner, .list]
+    }
 }
 
 /// What the person chose about notifications. Only the app uses it.

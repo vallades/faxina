@@ -97,7 +97,9 @@ public final class AlertsModel {
     }
 
     func untold(now: Date) -> [AlertKind] { AlertRules.untold(book, now: now) }
-    func markTold(_ kinds: [AlertKind], now: Date) { keep(AlertRules.markTold(kinds, in: book, now: now)) }
+    func markTold(_ kinds: [AlertKind], sent: Bool = true, now: Date) {
+        keep(AlertRules.markTold(kinds, in: book, sent: sent, now: now))
+    }
 
     // MARK: - Trash
 

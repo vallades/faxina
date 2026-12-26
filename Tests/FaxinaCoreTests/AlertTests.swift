@@ -186,6 +186,21 @@ private struct Fake {
         mac.dismiss(.disk)
         #expect(mac.book == AlertBook())
     }
+
+    /// The alert waits some minutes to end. A notification must not.
+    @Test func pressureThatMayBeOverIsNotTold() {
+        var mac = Fake()
+        mac.pressure(.high, minutes: 7)
+        #expect(mac.book.visible == [.memory] && AlertRules.untold(mac.book, now: mac.now) == [.memory])
+        var other = mac
+        other.pressure(.normal, minutes: 1)
+        #expect(other.book.visible == [.memory] && AlertRules.untold(other.book, now: other.now).isEmpty)
+        // It slept: high right after waking up is not five minutes of it.
+        mac.see(AlertReadings(pressure: .high), after: 8 * 3600)
+        #expect(mac.book.visible == [.memory] && AlertRules.untold(mac.book, now: mac.now).isEmpty)
+        mac.pressure(.high, minutes: 5)
+        #expect(AlertRules.untold(mac.book, now: mac.now) == [.memory])
+    }
 }
 
 @Suite struct QuietHoursTests {
