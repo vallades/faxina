@@ -904,7 +904,39 @@ struct ArchiveDiskTests {
         record.finish(copy)
         let shelf = ArchiveShelf(volume: Self.volume)
         #expect(try shelf.verify(record, on: review.volume.path) == .matches)
+        // Someone notes something about a file, and macOS writes it where the disk allows.
+        #expect(setxattr(disk + "/" + name + "/cenas/ação.mov", "com.example.nota", "x", 1, 0, 0) == 0)
+        #expect(try shelf.verify(record, on: review.volume.path) == .matches)
         #expect(ArchiveVolume.connected()[record.diskUUID ?? ""] == nil, "só os de /Volumes")
+    }
+
+    /// From a disk that tells `Docs` from `docs` to one that does not. The copy stops, and
+    /// going on must not take one for the other.
+    @Test(arguments: disks) func namesThatTheDiskPutsTogether(disk: String) throws {
+        let source = try #require(Self.disks.first { pathconf($0, _PC_CASE_SENSITIVE) == 1 })
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        guard pathconf(disk, _PC_CASE_SENSITIVE) != 1 else { return }
+        let home = source + "/casa " + UUID().uuidString.prefix(8)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        for (name, text) in [("Docs/x", "x"), ("docs/y", "y"), ("LEIA", "igual"), ("leia", "igual")] {
+            let url = URL(fileURLWithPath: home + "/Projetos/filme/" + name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let archiver = Archiver(
+            config: sandbox.files.config(), history: sandbox.files.history, home: URL(fileURLWithPath: home, isDirectory: true),
+            volume: Self.volume, hooks: .init())
+        let name = "juntos " + UUID().uuidString.prefix(8)
+        var request = ArchiveRequest(source: home + "/Projetos/filme", folder: disk, name: name)
+        for reasons in [["mesmo nome"], ["mesmo nome", "com esse nome"]] {
+            let review = try archiver.review(request)
+            let text = message { _ = try archiver.copy(review) }
+            #expect(reasons.contains { text?.contains($0) == true }, "\(text ?? "copiou")")
+            #expect(!FileManager.default.fileExists(atPath: disk + "/" + name))
+            do { _ = try archiver.review(request) } catch ArchiveError.leftover(_, let id) { request.resuming = id }
+            #expect(request.resuming != nil)
+        }
     }
 
     /// More than fits, past the check.

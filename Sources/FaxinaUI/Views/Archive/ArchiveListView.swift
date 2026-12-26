@@ -67,7 +67,7 @@ struct ArchiveListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(DisplayText.size(record.size)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                    Text(connected ? "HD ligado" : "HD desligado").font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+                    Text(record.diskUUID == nil ? "HD sem identificador" : connected ? "HD ligado" : "HD desligado").font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
                 }
             }
             HStack(spacing: 8) {
@@ -92,15 +92,15 @@ struct ArchiveListView: View {
 
     static func status(_ record: ArchiveRecord) -> (text: String, color: Color) {
         guard record.finishedAt != nil else {
-            return ("A cópia não terminou. O original está no Mac.", Theme.amber)
+            return ("A cópia não terminou, e a Faxina não mexeu no original.", Theme.amber)
         }
-        if let problem = record.problem { return ("Não está como foi copiado. " + DisplayText.printable(problem), Theme.amber) }
+        if let problem = record.problem { return (DisplayText.printable(problem), Theme.amber) }
         var parts: [String] = []
         if let date = record.checkedAt { parts.append("Conferido em \(DisplayText.dateTime(date))") }
         if record.isIncomplete {
             parts.append("faltou o que o disco não guarda")
         } else if record.removedAt != nil {
-            parts.append("o original saiu do Mac")
+            parts.append("o original foi para a Lixeira")
         } else {
             parts.append("o original não foi removido")
         }

@@ -26,7 +26,7 @@ extension Sandbox {
             gate?.pass()
             return unmounted.isOn ? nil : disk
         }
-        environment.archiveDisks = { unmounted.isOn ? [:] : ["1": disk.path] }
+        environment.archiveDisks = { unmounted.isOn ? [:] : ["1": [disk.path]] }
         return environment
     }
 }
@@ -352,6 +352,102 @@ private final class Gate: @unchecked Sendable {
         guard case .removed = model.phase else { return #expect(Bool(false), "\(model.errorMessage ?? "")") }
         #expect(gone.count == 1 && !box.exists("home/Projetos/filme"))
         #expect(model.records[0].removedAt != nil && model.records[0].problem == nil)
+    }
+
+    /// Neither of them is the copy of this item that did not end.
+    @Test func onlyOffersToGoOnWithTheSameItem() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        var environment = try box.archive()
+        let gate = Gate(stopsAt: 4)
+        environment.archiveVolume = { [read = environment.archiveVolume] in gate.pass(); return read($0) }
+        await stopHalfway(chosen(box, environment), gate)
+        var record = try #require(try environment.archives.load().first)
+        try box.file("home/Projetos/outro/filme/cena.mov")
+
+        let other = chosen(box, environment)
+        other.choose(source: box.url("home/Projetos/outro/filme"))
+        await other.review()
+        #expect(other.phase == .choosing && other.errorMessage != nil && other.unfinished == nil)
+        record.finishedAt = Date()
+        try environment.archives.save(record)
+        let same = chosen(box, environment)
+        await same.review()
+        #expect(same.phase == .choosing && same.errorMessage != nil && same.unfinished == nil)
+    }
+
+    /// The app closed after the copy got its name, and before the list knew.
+    @Test func aCopyThatEndedIsFoundOut() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let environment = try box.archive()
+        let first = chosen(box, environment)
+        await first.review()
+        await first.confirm()
+        var record = first.records[0]
+        (record.finishedAt, record.manifestSHA256, record.checkedAt) = (nil, nil, nil)
+        try environment.archives.save(record)
+
+        let model = ArchiveModel(environment: environment)
+        model.showList()
+        await model.resume(model.records[0])
+        #expect(model.phase == .list && model.notice != nil && model.errorMessage == nil)
+        #expect(model.records[0].finishedAt != nil && model.records[0].manifestSHA256 == first.records[0].manifestSHA256)
+    }
+
+    @Test func aCopyThatWasMovedIsNotCalledBad() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let unmounted = Flag()
+        let environment = try box.archive(unmounted: unmounted)
+        let first = chosen(box, environment)
+        await first.review()
+        await first.confirm()
+        try FileManager.default.moveItem(at: box.url("hd/filme"), to: box.url("hd/guardado"))
+        unmounted.isOn = true
+        let model = ArchiveModel(environment: environment)
+        model.showList()
+        unmounted.isOn = false
+        await model.verify(model.records[0])
+        #expect(model.phase == .list && model.errorMessage?.contains("movida") == true && model.records[0].problem == nil)
+        // The disk was connected with the list already open.
+        try FileManager.default.moveItem(at: box.url("hd/guardado"), to: box.url("hd/filme"))
+        await model.askRemoval(model.records[0])
+        guard case .confirmingRemoval = model.phase else { return #expect(Bool(false), "\(model.errorMessage ?? "")") }
+    }
+
+    /// The disk went away and then the person asked to stop: what was written is there.
+    @Test func stoppingWithoutTheDiskDoesNotForget() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        var environment = try box.archive()
+        let gate = Gate(stopsAt: 4)
+        environment.archiveVolume = { [read = environment.archiveVolume] in gate.pass(); return read($0) }
+        let model = chosen(box, environment)
+        await model.review()
+        let copying = Task { await model.confirm() }
+        while !gate.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        try FileManager.default.moveItem(at: box.url("hd"), to: box.url("longe"))
+        model.stop()
+        gate.open()
+        await copying.value
+        guard case .stopped = model.phase else { return #expect(Bool(false), "\(model.phase)") }
+        #expect(model.records.count == 1 && model.isStoppedInList && box.exists("longe/filme.copiando"))
+    }
+
+    @Test func givingUpGoesBackToTheList() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        var environment = try box.archive()
+        let gate = Gate(stopsAt: 4)
+        environment.archiveVolume = { [read = environment.archiveVolume] in gate.pass(); return read($0) }
+        await stopHalfway(chosen(box, environment), gate)
+        let model = ArchiveModel(environment: environment)
+        model.showList()
+        await model.resume(model.records[0])
+        guard case .confirming = model.phase else { return #expect(Bool(false), "\(model.errorMessage ?? "")") }
+        model.cancel()
+        #expect(model.phase == .list)
     }
 
     @Test func forgettingTouchesNothingElse() async throws {

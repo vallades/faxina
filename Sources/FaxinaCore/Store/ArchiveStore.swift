@@ -6,6 +6,8 @@ public struct ArchiveRecord: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     /// Where the original was.
     public var source: String
+    /// Of the disk where it was.
+    public var sourceDiskUUID: String?
     public var name: String
     /// Below the root of the disk, which is not always mounted at the same place.
     public var folder: String
@@ -22,7 +24,7 @@ public struct ArchiveRecord: Codable, Sendable, Equatable, Identifiable {
     public var isIncomplete = false
     /// The last time everything on the disk matched the manifest.
     public var checkedAt: Date?
-    /// What was found instead, the last time it was looked at.
+    /// What to say of it, when the last time it was looked at was not good.
     public var problem: String?
     public var removedAt: Date?
 
@@ -31,6 +33,7 @@ public struct ArchiveRecord: Codable, Sendable, Equatable, Identifiable {
         self.id = id
         let request = review.request
         source = request.source
+        sourceDiskUUID = review.sourceDiskUUID
         name = request.name
         let mount = SafetyFS.split(review.volume.path)
         let whole = SafetyFS.split(request.folder)

@@ -364,6 +364,21 @@ private struct ArchiveStoppedView: View {
 
     private var canResume: Bool { model.canResume(review, leftover) }
 
+    private var advice: String {
+        if leftover == review.destination {
+            return model.isStoppedInList
+                ? "Religue o HD e use “Continuar a cópia”, em Já arquivados: a Faxina confere se está tudo lá."
+                : "Religue o HD e abra a cópia para ver se está tudo lá. Não remova o original antes disso."
+        }
+        guard canResume else {
+            return "A Faxina não apaga nada do HD. Para copiar de novo com o mesmo nome, apague isso no Finder."
+        }
+        return (model.isStoppedInList
+            ? "Dá para continuar de onde parou, agora ou depois, em Já arquivados."
+            : "Dá para continuar de onde parou. Depois, basta escolher o mesmo item e a mesma pasta.")
+            + " Se não quiser mais, apague essa pasta no Finder."
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "externaldrive.badge.exclamationmark")
@@ -381,13 +396,7 @@ private struct ArchiveStoppedView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Theme.secondaryText)
                     .textSelection(.enabled)
-                Text(
-                    leftover == review.destination
-                        ? "Religue o HD e abra a cópia para ver se está tudo lá. Não remova o original antes disso."
-                        : canResume
-                        ? "Dá para continuar de onde parou, agora ou depois, em Já arquivados. Se não quiser mais, apague essa pasta no Finder."
-                        : "A Faxina não apaga nada do HD. Para copiar de novo com o mesmo nome, apague isso no Finder."
-                )
+                Text(advice)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
             }

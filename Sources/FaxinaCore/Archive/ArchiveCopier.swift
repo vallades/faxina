@@ -212,6 +212,7 @@ struct ArchiveCopier {
             parent, last, flags | O_CREAT | (replacing ? O_TRUNC : O_EXCL), mode_t(S_IRUSR | S_IWUSR))
         /// Where the part left by an earlier copy ends.
         var there: Int64 = 0
+        var isOld = false
         if copy < 0, errno == EEXIST, isResuming {
             copy = openat(parent, last, flags)
             var info = stat()
@@ -223,7 +224,7 @@ struct ArchiveCopier {
                     throw Self.notTheSame(path)
                 }
                 there = info.st_size
-                fremovexattr(copy, XATTR_RESOURCEFORK_NAME, 0)
+                isOld = true
             }
         }
         guard copy >= 0 else { throw Self.disk(errno, path) }
@@ -253,6 +254,7 @@ struct ArchiveCopier {
                 progress(Int64(bytes.count))
             }
             guard size == entry.info.st_size else { throw Self.changed(path) }
+            if isOld, volume.isNative, try !ArchiveFile.hasStartOfFork(copy, of: original) { throw Self.notTheSame(path) }
             var item = ArchiveManifest.Item(
                 path: path, kind: .file, size: size, modified: ArchiveManifest.text(entry.info.st_mtimespec),
                 sha256: ArchiveManifest.text(hash.finalize()))
@@ -284,13 +286,16 @@ struct ArchiveCopier {
 
     /// Compares what the disk gives back with `items`, below the open `folder`. Later than
     /// the copy, what the Finder keeps there does not count. `saw` receives how each one
-    /// was when it was read.
+    /// was when it was read. `skipsCompanions`: macOS changes the `._` files by itself, on
+    /// disks that have them, when something is noted about the file they belong to.
     static func verify(
-        _ items: [ArchiveManifest.Item], in folder: Int32, isNew: Bool = true,
+        _ items: [ArchiveManifest.Item], in folder: Int32, isNew: Bool = true, skipsCompanions: Bool = false,
         saw: (String, Look) -> Void = { _, _ in }, progress: (Int64, String) -> Void = { _, _ in }
     ) throws {
         let parents = Parents(folder)
+        let paths = skipsCompanions ? Set(items.map(\.path)) : []
         for item in items where item.isMissing != true && (isNew || !isWindow(item.path, item.kind)) {
+            if skipsCompanions, let owner = owner(ofCompanion: item.path), paths.contains(owner) { continue }
             try Task.checkCancellation()
             switch item.kind {
             case .folder:
@@ -330,6 +335,40 @@ struct ArchiveCopier {
                 }
             }
         }
+    }
+
+    /// The item at `path`, on the disk, has all of `items` under the very same names, and
+    /// nothing else. A disk that ignores case may have put two together, and an earlier copy
+    /// may have left something that the original had with another name.
+    static func checkNothingElse(at path: String, than items: [ArchiveManifest.Item], isNative: Bool) throws {
+        guard let name = items.first?.path else { return }
+        let expected = items.filter { $0.isMissing != true && !isWindow($0.path, $0.kind) }.map(\.path)
+        let known = Set(expected)
+        var seen = 0
+        do {
+            try ArchiveSource(path: path).walk(visit: { entry in
+                let path = entry.relative.isEmpty ? name : name + "/" + entry.relative
+                if isWindow(path, entry.kind) { return }
+                if known.contains(path) { return seen += 1 }
+                if !isNative, let owner = owner(ofCompanion: path), known.contains(owner) { return }
+                throw Problem(
+                    message: "A cópia no HD tem \(ArchiveCheck.shown(path)), que não está no original com esse nome. "
+                        + "Comece outra cópia, com outro nome.")
+            })
+        } catch is RemoverError {
+            throw Problem(message: "A cópia foi mexida no HD antes de terminar.")
+        }
+        guard seen == expected.count else {
+            throw Problem(message: "Para o HD, dois itens da mesma pasta têm o mesmo nome. A cópia não ficou completa.")
+        }
+    }
+
+    /// `a/foto.jpg` for `a/._foto.jpg`, where macOS keeps what the disk has no room for.
+    private static func owner(ofCompanion path: String) -> String? {
+        let last = (path as NSString).lastPathComponent
+        guard last.hasPrefix("._"), last.count > 2 else { return nil }
+        let folder = (path as NSString).deletingLastPathComponent
+        return (folder.isEmpty ? "" : folder + "/") + last.dropFirst(2)
     }
 
     /// Everything is still as `looks` says, below the open `folder`. Reads no content.
@@ -414,6 +453,8 @@ struct ArchiveCopier {
         var message: String
         /// The disk answered, and what it has is something else.
         var isDifferent = false
+        /// The disk could not read what it has.
+        var isFaulty = false
     }
 
     static func changed(_ path: String) -> Problem {
@@ -424,7 +465,7 @@ struct ArchiveCopier {
     static func notTheSame(_ path: String) -> Problem {
         Problem(
             message: "O que já estava no HD não é igual ao original: \(ArchiveCheck.shown(path)). "
-                + "Nada foi regravado. Comece outra cópia, com outro nome.")
+                + "Nada que já estava lá foi trocado. Comece outra cópia, com outro nome.")
     }
 
     static func different(_ path: String) -> Problem {
@@ -446,7 +487,7 @@ struct ArchiveCopier {
             Problem(message: "O HD foi desconectado, ou a cópia foi mexida por fora: \(ArchiveCheck.shown(path)).")
         case EEXIST:
             Problem(message: "Para o HD, dois itens da mesma pasta têm o mesmo nome: \(ArchiveCheck.shown(path)).")
-        case EIO: Problem(message: "O HD deu erro em \(ArchiveCheck.shown(path)). Ele pode ter sido desconectado ou estar com defeito.")
+        case EIO: Problem(message: "O HD deu erro em \(ArchiveCheck.shown(path)). Ele pode ter sido desconectado ou estar com defeito.", isFaulty: true)
         default:
             Problem(message: "Não foi possível gravar \(ArchiveCheck.shown(path)) no HD: \(SystemMessage.describe(errno: code)).")
         }

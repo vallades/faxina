@@ -38,6 +38,8 @@ public struct ArchiveReview: Sendable, Equatable {
     public var alreadyThere: Int64 = 0
 
     var identity: FileIdentity
+    /// Two disks can have the same name, and take each other's place.
+    var sourceDiskUUID: String?
 
     /// The disk cannot hold everything, so the original has to stay.
     public var isIncomplete: Bool { lossCount > 0 || (links > 0 && !volume.keepsLinks) }
@@ -275,6 +277,9 @@ struct ArchiveCheck {
         _ = Array(id.utf8).withUnsafeBytes { fsetxattr(folder, mark, $0.baseAddress, $0.count, 0, 0) }
     }
 
+    /// It ended: what is left in the folder is not of a copy to go on with.
+    static func clearMark(on folder: Int32) { _ = fremovexattr(folder, mark, 0) }
+
     static func mark(on folder: Int32) -> String? {
         var bytes = [UInt8](repeating: 0, count: 64)
         let count = fgetxattr(folder, mark, &bytes, bytes.count, 0, 0)
@@ -342,7 +347,8 @@ struct ArchiveCheck {
     ) throws -> ArchiveReview {
         var review = ArchiveReview(
             request: request, isFolder: item.isFolder, files: 0, folders: 0, links: 0, size: 0, volume: volume,
-            outsideLinks: [], outsideLinkCount: 0, losses: [], lossCount: 0, identity: item.identity)
+            outsideLinks: [], outsideLinkCount: 0, losses: [], lossCount: 0, identity: item.identity,
+            sourceDiskUUID: ArchiveVolume.uuid(of: item.path))
         var needed: Int64 = 0
         var known: Set<String> = []
         let block = max(volume.blockSize, 4096)

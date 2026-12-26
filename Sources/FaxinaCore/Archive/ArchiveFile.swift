@@ -199,6 +199,36 @@ enum ArchiveFile {
         return ArchiveManifest.text(hash.finalize())
     }
 
+    /// What `copy` has of the fork is the start of the one in `original`, or nothing but
+    /// zeros from where it differs.
+    static func hasStartOfFork(_ copy: Int32, of original: Int32) throws -> Bool {
+        guard let there = forkSize(copy) else { throw Failure(code: errno, isDisk: true) }
+        guard let size = forkSize(original) else { throw Failure(code: errno, isDisk: false) }
+        guard there <= size else { return false }
+        func read(_ descriptor: Int32, at offset: Int, isDisk: Bool) throws -> ArraySlice<UInt8> {
+            var buffer = [UInt8](repeating: 0, count: min(1 << 20, there - offset))
+            let count = fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, &buffer, buffer.count, UInt32(offset), 0)
+            guard count > 0 else { throw Failure(code: count < 0 ? errno : EIO, isDisk: isDisk) }
+            return buffer[..<count]
+        }
+        var offset = 0
+        var isSame = true
+        while offset < there {
+            try Task.checkCancellation()
+            let mine = try read(copy, at: offset, isDisk: true)
+            let theirs = try read(original, at: offset, isDisk: false)
+            let count = min(mine.count, theirs.count)
+            var rest = mine[..<count]
+            if isSame, rest != theirs[..<count] {
+                isSame = false
+                rest = rest[(zip(rest, theirs).enumerated().first { $1.0 != $1.1 }?.offset ?? 0)...]
+            }
+            if !isSame, !rest.allSatisfy({ $0 == 0 }) { return false }
+            offset += count
+        }
+        return true
+    }
+
     /// Dates and permissions. What the disk does not keep is not worth a warning:
     /// the manifest has the date.
     static func copyDates(of info: stat, to copy: Int32) {

@@ -153,6 +153,10 @@ public struct ArchiveRemover: Sendable {
         }
 
         let folder = try open(copy)
+        // The copy may be at the path where the original was: disks with the same name.
+        guard folder.volume.device != item.identity.device else {
+            throw ArchiveCopier.Problem(message: "O original e a cópia estão no mesmo disco, então o original fica.")
+        }
         let written = try manifest(of: copy, in: folder)
         var done: Int64 = 0
         func advance(_ count: Int64, _ item: String) {

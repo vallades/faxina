@@ -39,8 +39,8 @@ public final class ArchiveModel {
     public private(set) var unfinished: ArchiveRequest?
     /// The newest first.
     public private(set) var records: [ArchiveRecord] = []
-    /// Where each disk that is connected is, by its identifier.
-    public private(set) var disks: [String: String] = [:]
+    /// Where the disks that are connected are, by their identifier.
+    public private(set) var disks: [String: [String]] = [:]
     /// Said in the list after an answer that is not a problem.
     public private(set) var notice: String?
 
@@ -55,6 +55,8 @@ public final class ArchiveModel {
     private var generation = 0
     /// Where a removal that does not happen goes back to.
     private var removalStart: Phase = .choosing
+    /// The same, for a check that is given up.
+    private var reviewStart: Phase = .choosing
 
     public init(environment: AppEnvironment = .live) {
         self.environment = environment
@@ -100,7 +102,8 @@ public final class ArchiveModel {
         await review(ArchiveRequest(source: source.path, folder: folder.path, name: name))
     }
 
-    private func review(_ request: ArchiveRequest) async {
+    private func review(_ request: ArchiveRequest, from origin: Phase = .choosing) async {
+        reviewStart = origin
         let run = start(.checking)
         do {
             let engine = archiver(try environment.applyConfig())
@@ -112,11 +115,17 @@ public final class ArchiveModel {
         } catch {
             guard run == generation else { return }
             fail(error, back: .choosing)
-            if case ArchiveError.leftover(_, let id?) = error {
+            if case ArchiveError.leftover(_, let id?) = error, isUnfinished(id, of: request) {
                 unfinished = request
                 unfinished?.resuming = id
             }
         }
+    }
+
+    /// Not when that copy ended, or is of another item with the same name.
+    private func isUnfinished(_ id: String, of request: ArchiveRequest) -> Bool {
+        guard let record = (try? environment.archives.load())?.first(where: { $0.id == id }) else { return true }
+        return record.finishedAt == nil && record.source == request.source
     }
 
     /// Goes on with the copy that got in the way, after the same check and the same question.
@@ -138,6 +147,9 @@ public final class ArchiveModel {
         copyID != nil && leftover == review.workFolder
     }
 
+    /// The copy that stopped is in the list, to go on some other day.
+    var isStoppedInList: Bool { records.contains { $0.id == copyID } }
+
     /// Copies what is in the question on screen. The engine checks it all again.
     public func confirm() async {
         guard case .confirming(let review) = phase else { return }
@@ -156,14 +168,16 @@ public final class ArchiveModel {
         do {
             let copy = try await work { try engine.copy(review, id: id, progress: $0) }
             record.finish(copy)
-            problem = remember(record) ?? problem
+            problem = remember(record)
             phase = .copied(copy)
             errorMessage = copy.historyProblem.map { "A cópia está pronta, mas o histórico não pôde ser gravado: " + DisplayText.printable($0) }
                 ?? problem
         } catch ArchiveError.stopped(let leftover) {
             phase = .stopped(review, reason: nil, leftover: leftover)
+            errorMessage = problem
         } catch ArchiveError.interrupted(let reason, let leftover) {
             phase = .stopped(review, reason: DisplayText.printable(reason), leftover: leftover)
+            errorMessage = problem
         } catch {
             // Refused before writing anything, so there is nothing to remember.
             if review.request.resuming == nil { forget(id) }
@@ -182,8 +196,10 @@ public final class ArchiveModel {
     /// For an original that stayed on the Mac after an earlier copy.
     public func askRemoval(_ record: ArchiveRecord) async {
         guard case .list = phase else { return }
+        disks = environment.archiveDisks()
         guard let mount = mount(of: record) else { return refuseMissing(record) }
         let shelf = ArchiveShelf(volume: environment.archiveVolume)
+        reviewStart = .list
         let run = start(.checking)
         do {
             let copy = try await Task.detached { try shelf.copy(of: record, on: mount) }.value
@@ -282,25 +298,43 @@ public final class ArchiveModel {
                 record.problem = nil
                 notice = "“\(name)” está igual ao que foi copiado."
             case .differs(let reason):
-                record.problem = reason
-                errorMessage = "“\(name)” não está como foi copiado. " + DisplayText.printable(reason)
+                record.problem = "Não está como foi copiado. " + reason
+            case .unreadable(let reason):
+                record.problem = "Não foi possível ler tudo. " + reason
+            case .notFound(let reason):
+                errorMessage = "“\(name)”: " + DisplayText.printable(reason)
+                return
             }
+            errorMessage = record.problem.map { "“\(name)”: " + DisplayText.printable($0) }
             if let problem = remember(record) { errorMessage = problem }
         } catch {
             fail(error, back: .list)
         }
     }
 
-    /// Goes on with a copy that did not end.
+    /// Goes on with a copy that did not end. When it did, and only the list did not know,
+    /// checks it and writes that down.
     public func resume(_ record: ArchiveRecord) async {
         guard case .list = phase, record.finishedAt == nil else { return }
         disks = environment.archiveDisks()
         guard let mount = mount(of: record) else { return refuseMissing(record) }
+        _ = start(.verifying(record))
+        do {
+            let engine = archiver(try environment.applyConfig())
+            if let settled = try await work({ try engine.settle(record, on: mount, progress: $0) }) {
+                phase = .list
+                errorMessage = remember(settled)
+                notice = "“\(DisplayText.printable(record.name))” já estava inteira no HD, e foi conferida agora."
+                return
+            }
+        } catch {
+            return fail(error, back: .list)
+        }
         let request = ArchiveShelf(volume: environment.archiveVolume).request(toResume: record, on: mount)
         source = URL(fileURLWithPath: request.source)
         folder = URL(fileURLWithPath: request.folder)
         name = request.name
-        await review(request)
+        await review(request, from: .list)
     }
 
     /// Only from the list: what is on the disk stays there.
@@ -328,11 +362,16 @@ public final class ArchiveModel {
         } catch { return message(for: error) }
     }
 
-    func mount(of record: ArchiveRecord) -> String? { record.diskUUID.flatMap { disks[$0] } }
+    func mount(of record: ArchiveRecord) -> String? { 
+        ArchiveShelf.mount(of: record, among: record.diskUUID.flatMap { disks[$0] } ?? [])
+    }
 
     private func refuseMissing(_ record: ArchiveRecord) {
         clearError()
-        errorMessage = "Ligue o HD “\(DisplayText.printable(record.diskName))” e tente de novo."
+        let name = DisplayText.printable(record.diskName)
+        errorMessage = record.diskUUID == nil
+            ? "O HD “\(name)” não tem um identificador, então a Faxina não consegue reconhecê-lo depois. Abra a cópia pelo Finder."
+            : "Ligue o HD “\(name)” e tente de novo."
     }
 
     // MARK: - Giving up
@@ -342,7 +381,7 @@ public final class ArchiveModel {
         switch phase {
         case .checking, .confirming:
             stopWork?()
-            _ = start(.choosing)
+            _ = start(reviewStart)
         case .confirmingRemoval:
             _ = start(removalStart)
         case .choosing, .copying, .copied, .removing, .removed, .stopped, .list, .verifying:
