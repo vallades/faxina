@@ -15,6 +15,7 @@ public final class TrashModel {
     /// The app removed something after the search began, and it may have gone to a Trash.
     private(set) var isOutdated = false
     public var errorMessage: String?
+    @ObservationIgnored var onMeasured: ([TrashSummary], _ start: Date) -> Void = { _, _ in }
 
     private let environment: AppEnvironment
     private var generation = 0
@@ -28,6 +29,7 @@ public final class TrashModel {
         stop?()
         generation += 1
         let run = generation
+        let start = Date()
         phase = .scanning
         isOutdated = false
         errorMessage = nil
@@ -42,6 +44,7 @@ public final class TrashModel {
             let found = try await task.value
             guard run == generation else { return }
             phase = .results(found, Date())
+            onMeasured(found, start)
         } catch {
             guard run == generation else { return }
             phase = .idle

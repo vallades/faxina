@@ -18,11 +18,14 @@ public struct DiskSpace: Sendable, Equatable {
     public static func read(at url: URL) -> DiskSpace? {
         // A new URL: the old one remembers the values it had.
         let values = try? URL(fileURLWithPath: url.path).resourceValues(
-            forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+            forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey,
+            ])
         guard let free = values?.volumeAvailableCapacityForImportantUsage, let total = values?.volumeTotalCapacity,
             total > 0
         else { return nil }
-        return DiskSpace(total: Int64(total), free: free)
+        // Some disks answer zero to the first question without being full.
+        return DiskSpace(total: Int64(total), free: max(free, Int64(values?.volumeAvailableCapacity ?? 0)))
     }
 }
 

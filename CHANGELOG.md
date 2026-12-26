@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Alertas**: avisa quando o disco está quase cheio, a memória fica sob pressão, a bateria perde capacidade ou a Lixeira cresce demais, e leva à tela onde dá para resolver. Só lê. Cada alerta aparece uma vez, até passar ou você dispensar, com contador no menu lateral e no painel da barra. Os limites ficam em Ajustes.
 - **Barra de menus**: o espaço livre sempre à vista e um painel com as abas Visão geral, Memória, Energia e Rede. Com o ícone ligado, fechar a janela não encerra a Faxina: ela sai do Dock e fica só na barra. Desligue em Ajustes, se preferir.
 - Tela **Rede**: quanto o Mac recebe e envia agora, o total desde que ele ligou e quanto passa por app. Só conta bytes: com quem cada app conversa não é lido nem mostrado.
 - Tela **Bateria**: capacidade em comparação com quando era nova, condição, ciclos, carga, tempo restante e os apps que mais gastam energia agora.

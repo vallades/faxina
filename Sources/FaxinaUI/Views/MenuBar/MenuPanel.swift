@@ -130,7 +130,17 @@ public struct MenuPanel: View {
                 wide(tab.screen == nil ? "Abrir Faxina" : "Ver tudo na Faxina") { show(tab.screen) }
                 if tab == .overview { scan }
             }
-            Button("Sair da Faxina") { NSApp.terminate(nil) }
+            HStack {
+                if !state.alerts.visible.isEmpty {
+                    let count = state.alerts.visible.count
+                    Button { show(.alerts) } label: {
+                        Label(count == 1 ? "Ver 1 alerta" : "Ver \(count) alertas", systemImage: "bell.fill")
+                            .fontWeight(.semibold).foregroundStyle(Theme.amber)
+                    }
+                    Spacer()
+                }
+                Button("Sair da Faxina") { NSApp.terminate(nil) }
+            }
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)

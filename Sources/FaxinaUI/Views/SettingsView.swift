@@ -17,6 +17,7 @@ struct SettingsView: View {
                     FileRootsCard(model: state.settings)
                     idleDays(settings.idleDays)
                     menuBar
+                    AlertSettings(model: state.alerts)
                     firstRun
                     note
                 }
@@ -25,10 +26,16 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            // The icon does not depend on the file that could not be read.
+            // These do not depend on the file that could not be read.
             VStack(spacing: 0) {
                 BrokenSettingsView(model: state.settings)
-                menuBar.frame(maxWidth: 680).padding(32)
+                ScrollView {
+                    VStack(spacing: 14) {
+                        menuBar
+                        AlertSettings(model: state.alerts)
+                    }
+                    .frame(maxWidth: 680).padding(32).frame(maxWidth: .infinity)
+                }
             }
         }
     }
@@ -84,7 +91,7 @@ struct SettingsView: View {
     }
 
     private var note: some View {
-        Text("O comando faxina usa estes mesmos ajustes, salvos em ~/.faxina/config.json.")
+        Text("As pastas e os dias valem também para o comando faxina, em ~/.faxina/config.json. O ícone e os alertas são só do app.")
             .font(.system(size: 12))
             .foregroundStyle(Theme.secondaryText)
             .textSelection(.enabled)

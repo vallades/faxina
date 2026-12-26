@@ -95,7 +95,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 ## 6. Proativo
 
 - [ ] Abrir com o Mac
-- [ ] Alertas com ação sugerida: disco, memória, bateria, Lixeira
+- [x] Alertas com ação sugerida: disco, memória, bateria, Lixeira
 - [ ] Verificação agendada, que só lê
 - [ ] Notificações e horário de silêncio
 - [ ] Ajustes completos
