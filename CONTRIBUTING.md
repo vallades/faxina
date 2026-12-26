@@ -34,7 +34,7 @@ Os testes criam pastas temporárias. Nunca rode experimentos que apagam arquivos
 | `Sources/FaxinaCore` | o motor: regras, scan, medição, proteções, planos |
 | `Sources/faxina` | a linha de comando |
 | `Sources/FaxinaUI`, `Sources/FaxinaApp` | o app |
-| `scripts/` | montagem do app |
+| `scripts/` | montagem do app e ensaio em discos de vários formatos |
 | `Tests/` | testes do motor e dos modelos do app |
 
 Mais detalhes em [docs/arquitetura.md](docs/arquitetura.md).

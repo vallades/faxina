@@ -16,7 +16,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | falta conferir |
 | 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | falta conferir |
 | 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | falta conferir |
-| 8 | Arquivamento | mover mídia para HD externo | M | 2 | |
+| 8 | Arquivamento | mover arquivos e pastas para um HD externo | M | 2 | |
 | 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | |
 
 "Falta conferir" quer dizer que o código está pronto e testado, e falta o uso real pedido no "pronto quando".
@@ -118,11 +118,11 @@ Pode andar em paralelo com as etapas 3 e 4.
 
 ## 8. Arquivamento
 
-- [ ] Marcar uma pasta de projeto como entregue
-- [ ] Copiar para o HD, conferir o conteúdo e gravar um manifesto
-- [ ] Só então mandar o original para a Lixeira
+- [x] Copiar um arquivo ou uma pasta para o HD, conferir o conteúdo e gravar um manifesto
+- [ ] Tela Arquivar: escolher, copiar e, numa segunda confirmação, mandar o original para a Lixeira
+- [ ] Lista do que foi arquivado, conferir de novo e continuar uma cópia interrompida
 
-**Telas:** vídeos entregues.
+**Telas:** arquivar.
 
 **Pronto quando:** um projeto arquivado abre a partir do HD.
 
