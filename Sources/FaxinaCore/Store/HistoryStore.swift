@@ -28,6 +28,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         /// Written before acting; alone, the action is still running or was interrupted.
         case started
         case deleted, trashed, failed
+        /// What `action` says, for the ones that remove nothing.
+        case done
         /// Failed after removing part of the content.
         case partial
     }

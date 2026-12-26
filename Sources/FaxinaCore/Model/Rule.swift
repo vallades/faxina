@@ -2,6 +2,8 @@ import Foundation
 
 public enum ActionKind: String, Codable, Sendable {
     case delete, trash, clone, archive
+    /// Something that starts with the Mac. Never in a rule.
+    case turnOff, turnOn
 }
 
 /// A rule that selects regenerable folders.

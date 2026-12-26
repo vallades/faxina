@@ -112,6 +112,7 @@ private struct HistoryRow: View {
         case .started: "em andamento ou interrompido"
         case .deleted: entry.ranCommand ? "limpo pelo próprio programa" : "apagado"
         case .trashed: "na Lixeira"
+        case .done: entry.action == .turnOn ? "ligado" : "desligado"
         case .failed: "falhou"
         case .partial: entry.action == .trash ? "na Lixeira, confira" : (entry.ranCommand ? "limpo em parte" : "apagado em parte")
         }
@@ -120,7 +121,7 @@ private struct HistoryRow: View {
     private var outcomeColor: Color {
         switch entry.outcome {
         case .started, .failed, .partial: Theme.amber
-        case .deleted, .trashed: Theme.lavender
+        case .deleted, .trashed, .done: Theme.lavender
         }
     }
 }

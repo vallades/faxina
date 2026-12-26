@@ -8,6 +8,7 @@ public final class AppState {
     public let junk: JunkModel
     public let tools: ToolsModel
     public let uninstall: UninstallModel
+    public let launchItems: LaunchItemsModel
     public let files: LargeFilesModel
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
@@ -26,7 +27,8 @@ public final class AppState {
     public let history: HistoryModel
     let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
-    public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles }
+    public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles || isChangingItem }
+    public var isChangingItem: Bool { launchItems.changing != nil }
     public var isMovingFiles: Bool { uninstall.isMoving || movers.contains(where: \.isMoving) }
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
@@ -42,6 +44,7 @@ public final class AppState {
         junk = JunkModel(environment: environment)
         tools = ToolsModel(environment: environment)
         uninstall = UninstallModel(environment: environment)
+        launchItems = LaunchItemsModel(environment: environment)
         files = LargeFilesModel(environment: environment)
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
@@ -66,6 +69,7 @@ public final class AppState {
             junk.reset()
             tools.reset()
             uninstall.reset()
+            launchItems.reset()
             movers.forEach { $0.reset() }
             trash.reset()
             alerts.forgetTrash()
@@ -174,6 +178,6 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, live, battery, network
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, launchItems, live, battery, network
     case alerts, history, settings
 }

@@ -25,6 +25,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto, compilado a partir do código |
 | Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto, compilado a partir do código |
 | Desinstalar apps com as sobras, tudo para a Lixeira | ✅ pronto, compilado a partir do código |
+| Itens de início: ligar e desligar os seus | ✅ pronto, compilado a partir do código |
 
 ## Para onde vai
 

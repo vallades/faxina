@@ -39,6 +39,7 @@ public struct RootView: View {
         case .duplicates: DuplicatesView(state: state)
         case .diskMap: DiskMapView(state: state)
         case .uninstall: UninstallView(state: state)
+        case .launchItems: LaunchItemsView(state: state)
         case .live: LiveView(state: state)
         case .battery: BatteryView(state: state)
         case .network: NetworkView(state: state)

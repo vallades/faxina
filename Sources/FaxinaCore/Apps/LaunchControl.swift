@@ -2,17 +2,41 @@ import Foundation
 
 /// Talks to `launchctl` about the agents of the person who is logged in, and no others.
 public struct LaunchControl: Sendable {
+    /// What macOS says now, by label.
+    public struct State: Sendable, Equatable {
+        /// What was turned on or off, whatever the file says.
+        public var overrides: [String: Bool]
+        public var loaded: Set<String>
+        public var running: Set<String>
+
+        public init(overrides: [String: Bool] = [:], loaded: Set<String> = [], running: Set<String> = []) {
+            self.overrides = overrides
+            self.loaded = loaded
+            self.running = running
+        }
+    }
+
     /// Takes an agent out of what is running, if what is loaded with that label came from
     /// that file, and says whether there was something to take out.
     public var stop: @Sendable (_ label: String, _ file: String) throws -> Bool
     /// Loads the agent that a file describes. One that is loaded stays as it is.
     public var start: @Sendable (_ label: String, _ file: String) throws -> Void
+    /// macOS keeps it, even after a restart. What is running goes on.
+    public var setEnabled: @Sendable (_ label: String, _ isOn: Bool) throws -> Void
+    /// The file that what is loaded with that label came from, or `nil` when nothing is.
+    public var source: @Sendable (_ label: String) throws -> String?
+    public var state: @Sendable () throws -> State
 
     public init(
-        stop: @escaping @Sendable (String, String) throws -> Bool, start: @escaping @Sendable (String, String) throws -> Void
+        stop: @escaping @Sendable (String, String) throws -> Bool, start: @escaping @Sendable (String, String) throws -> Void,
+        setEnabled: @escaping @Sendable (String, Bool) throws -> Void, source: @escaping @Sendable (String) throws -> String?,
+        state: @escaping @Sendable () throws -> State
     ) {
         self.stop = stop
         self.start = start
+        self.setEnabled = setEnabled
+        self.source = source
+        self.state = state
     }
 
     public struct Failure: Error, LocalizedError, Equatable {
@@ -30,7 +54,6 @@ public struct LaunchControl: Sendable {
             guard accepting.contains(answer.status) else { throw Failure(status: answer.status) }
             return answer
         }
-        /// The file that what is loaded came from, or `nil` when nothing is.
         @Sendable func source(_ label: String) throws -> String? {
             // 113: there is no such agent now.
             let answer = try ask(["print", domain + "/" + label], accepting: [0, 113])
@@ -55,6 +78,12 @@ public struct LaunchControl: Sendable {
             },
             start: { label, file in
                 if try source(label) == nil { _ = try ask(["bootstrap", domain, file]) }
+            },
+            setEnabled: { label, isOn in _ = try ask([isOn ? "enable" : "disable", domain + "/" + label]) },
+            source: { try source($0) },
+            state: {
+                let list = try ask(["list"]).stdout, disabled = try ask(["print-disabled", domain]).stdout
+                return State(list: String(decoding: list, as: UTF8.self), disabled: String(decoding: disabled, as: UTF8.self))
             })
     }()
 
@@ -87,6 +116,23 @@ public struct LaunchControl: Sendable {
         return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
     }
 
+    /// Every label that the files of a folder use, only to know which ones repeat. It looks
+    /// behind links too, because macOS does. `nil` when there is one it cannot know.
+    static func labels(in folder: String) -> [String]? {
+        guard access(folder, F_OK) == 0 else { return errno == ENOENT ? [] : nil }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return nil }
+        var labels: [String] = []
+        for name in names where name.lowercased().hasSuffix(".plist") {
+            let path = SafetyFS.join(SafetyFS.canonical(SafetyFS.split(folder + "/" + name)))
+            // A link to nothing. macOS has nothing to read there either.
+            if access(path, F_OK) != 0, errno == ENOENT { continue }
+            var info = Darwin.stat()
+            guard access(path, R_OK) == 0, lstat(path, &info) == 0, info.st_size < 1_000_000 else { return nil }
+            if let label = read(path)?["Label"] as? String { labels.append(label) }
+        }
+        return labels
+    }
+
     /// What an agent or a daemon runs, as its file says.
     struct Job: Equatable {
         var label: String
@@ -114,6 +160,31 @@ public struct LaunchControl: Sendable {
             let folders = [SafetyFS.split(folder), SafetyFS.canonical(SafetyFS.split(folder))].map(SafetyFS.folded)
             let programs = [SafetyFS.split(program), SafetyFS.canonical(SafetyFS.split(program))].map(SafetyFS.folded)
             return folders.contains { folder in programs.contains { $0.count > folder.count && $0.starts(with: folder) } }
+        }
+    }
+}
+
+extension LaunchControl.State {
+    /// From `launchctl list` (`pid`, status and label, by tabs) and
+    /// `launchctl print-disabled` (`"label" => disabled`).
+    init(list: String, disabled: String) {
+        self.init()
+        for line in list.split(separator: "\n").dropFirst() {
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3 else { continue }
+            loaded.insert(String(parts[2]))
+            if Int32(parts[0]) != nil { running.insert(String(parts[2])) }
+        }
+        for line in disabled.split(separator: "\n") {
+            guard let arrow = line.range(of: "\" => ", options: .backwards), let quote = line.firstIndex(of: "\""),
+                quote < arrow.lowerBound
+            else { continue }
+            let label = String(line[line.index(after: quote)..<arrow.lowerBound])
+            switch line[arrow.upperBound...].trimmingCharacters(in: .whitespaces) {
+            case "disabled", "true": overrides[label] = false
+            case "enabled", "false": overrides[label] = true
+            default: break
+            }
         }
     }
 }
