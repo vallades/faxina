@@ -112,7 +112,7 @@ private struct HistoryRow: View {
         case .started: "em andamento ou interrompido"
         case .deleted: entry.ranCommand ? "limpo pelo próprio programa" : "apagado"
         case .trashed: "na Lixeira"
-        case .done: entry.action == .turnOn ? "ligado" : "desligado"
+        case .done: entry.action == .archive ? "copiado para o HD" : (entry.action == .turnOn ? "ligado" : "desligado")
         case .failed: "falhou"
         case .partial: entry.action == .trash ? "na Lixeira, confira" : (entry.ranCommand ? "limpo em parte" : "apagado em parte")
         }

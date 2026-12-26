@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Motor para **arquivar em HD externo**, ainda sem tela: copia um arquivo ou uma pasta, lê tudo de volta do HD, compara com o original e grava um manifesto ao lado da cópia. Não mexe no original, não sobrescreve nada no HD e só dá o nome final à cópia depois de conferida. Avisa antes o que o formato do disco não guarda.
 - Tela **Atualizações**: mostra quais apps têm versão nova e de onde ela vem: App Store, feed do próprio app ou Homebrew. Só usa a internet quando você clica em Procurar, e diz antes quem será consultado. Não baixa nem instala nada.
 - Tela **Itens de início**: mostra o que abre com o Mac ou de tempos em tempos. Liga e desliga os agentes da sua pasta, sem apagar nada, e avisa quando o programa de um deles não existe mais. Os do sistema aparecem só para leitura.
 - Tela **Desinstalar**: o app vai para a Lixeira junto com o que deixou pelo Mac. Só vem marcado o que tem o identificador exato do app; pastas em que só o nome confere vêm desmarcadas. O que outro app instalado também usa fica. Apps abertos, da Apple ou que instalam partes no sistema não saem por aqui.
