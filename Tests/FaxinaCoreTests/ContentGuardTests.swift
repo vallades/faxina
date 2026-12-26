@@ -47,7 +47,7 @@ import Testing
         let candidate = try #require(try await box.scan(rules: [rule(folder, sibling: sibling)]).candidates.first)
 
         #expect(candidate.risk == .medium)
-        #expect(Applier.action(planned: candidate, current: candidate) == .trash)
+        #expect(candidate.proposedAction == .trash)
     }
 
     @Test func aFolderUnpackedTodayWithOldFileDatesIsActivity() async throws {

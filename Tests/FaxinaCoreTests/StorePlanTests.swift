@@ -40,6 +40,33 @@ import Testing
         #expect(PlanDate.date(from: "ontem") == nil)
     }
 
+    @Test func theOriginIsKeptAndMayBeMissing() throws {
+        try withTemporaryDirectory { directory in
+            let store = PlanStore(directory: directory)
+            var one = plan(id: "20260101-000000-abcd", createdAt: Date())
+            let url = try store.save(one)
+            // As plans were before.
+            #expect(try !String(contentsOf: url, encoding: .utf8).contains("origin"))
+            #expect(try store.load(id: one.id).origin == nil)
+            one.origin = Plan.assistantOrigin
+            try store.save(one)
+            #expect(try store.load(id: one.id) == one)
+        }
+    }
+
+    @Test func aNewPlanNeverTakesThePlaceOfAnother() throws {
+        try withTemporaryDirectory { directory in
+            let store = PlanStore(directory: directory.appendingPathComponent("plans"))
+            let first = plan(id: "20260101-000000-abcd", createdAt: Date())
+            #expect(try store.saveNew(first).id == first.id)
+            let second = try store.saveNew(first)
+            #expect(second.id != first.id)
+            #expect(try store.load(id: second.id) == second)
+            #expect(try store.load(id: first.id) == first)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).count == 2)
+        }
+    }
+
     @Test func savesPrivatelyUnderTheID() throws {
         try withTemporaryDirectory { directory in
             let store = PlanStore(directory: directory.appendingPathComponent("plans"))

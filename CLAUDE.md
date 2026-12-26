@@ -24,7 +24,7 @@ swift run faxina scan --root <pasta>
 - Na dúvida, a pasta fica de fora.
 - Nunca seguir link simbólico.
 - Testar ações destrutivas só em pastas temporárias, nunca em projetos reais.
-- Nenhum dado do usuário sai do Mac.
+- Nenhum dado do usuário sai do Mac. Exceções, só quando a pessoa pede ou liga: a busca de atualizações, a limpeza do Git LFS e o que `faxina mcp` responde a um assistente (lista fechada em `docs/arquitetura.md`).
 
 ## Como trabalhar
 

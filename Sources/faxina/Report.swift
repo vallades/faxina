@@ -24,7 +24,7 @@ enum Report {
 
             lines += ["", "Maiores itens:"]
             let top = largestFirst(plan.candidates).prefix(topCount).map {
-                [size($0.realSize), name(of: proposed($0)), path($0.path)]
+                [size($0.realSize), name(of: $0.proposedAction), path($0.path)]
             }
             lines += table(top, rightAligned: [0])
         }
@@ -45,7 +45,7 @@ enum Report {
 
     static func details(of plan: Plan, limit: Int?, includeSkipped: Bool) -> String {
         var lines = [
-            "Plano \(printable(plan.id)), criado em \(dateTime(plan.createdAt))",
+            "Plano \(printable(plan.id)), criado em \(dateTime(plan.createdAt))\(author(plan))",
             "Raízes: \(plan.roots.map(path).joined(separator: ", "))",
             "Candidatos: \(plan.candidates.count). Real (até): \(size(realTotal(plan.candidates))). "
                 + "Aparente: \(size(apparentTotal(plan.candidates))).",
@@ -59,7 +59,7 @@ enum Report {
             let rows = [["REAL", "AÇÃO", "RISCO", "PARADO DESDE", "CAMINHO"]]
                 + shown.map {
                     [
-                        size($0.realSize), name(of: proposed($0)), name(of: $0.risk),
+                        size($0.realSize), name(of: $0.proposedAction), name(of: $0.risk),
                         "\(day($0.lastActivity)) (\(days(from: $0.lastActivity, to: plan.createdAt)))",
                         path($0.path),
                     ]
@@ -103,7 +103,7 @@ enum Report {
     }
 
     static func review(_ review: Review, dryRun: Bool) -> String {
-        var lines = ["Plano \(printable(review.plan.id)), criado em \(dateTime(review.plan.createdAt)). Tudo foi conferido de novo agora."]
+        var lines = ["Plano \(printable(review.plan.id)), criado em \(dateTime(review.plan.createdAt))\(author(review.plan)). Tudo foi conferido de novo agora."]
         for (action, title) in [(ActionKind.delete, "Será APAGADO de vez"), (.trash, "Vai para a Lixeira")] {
             let items = review.items.filter { $0.action == action }
             guard !items.isEmpty else { continue }
@@ -166,9 +166,8 @@ enum Report {
 
     // MARK: - Formatting
 
-    /// What `apply` would do with it: only certain things are deleted for good.
-    private static func proposed(_ candidate: Candidate) -> ActionKind {
-        Applier.action(planned: candidate, current: candidate) ?? candidate.action
+    private static func author(_ plan: Plan) -> String {
+        plan.origin == Plan.assistantOrigin ? ", montado por um assistente" : ""
     }
 
     private static func largestFirst(_ candidates: [Candidate]) -> [Candidate] {

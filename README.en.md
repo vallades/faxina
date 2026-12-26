@@ -16,11 +16,11 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 - Saves a plan you can review. Scanning changes nothing.
 - `faxina apply` checks everything again, asks for confirmation, and removes: only what can be recreated is deleted, the rest goes to the Trash. `--dry-run` simulates, `faxina log` lists what was removed.
 
-- The app also has a smart scan, junk and caches, developer tool caches and Git LFS, large files, duplicates, Downloads, Trash, a disk map, app updates (it tells, it does not install), uninstall with leftovers, startup items, a menu bar monitor (memory, CPU, energy, battery, network), alerts and scheduled checks.
+- The app also has a smart scan, junk and caches, developer tool caches and Git LFS, large files, duplicates, Downloads, Trash, a disk map, app updates (it tells, it does not install), uninstall with leftovers, startup items, a menu bar monitor (memory, CPU, energy, battery, network), alerts, scheduled checks, and archiving to an external disk.
 
 ## What is planned
 
-Archiving delivered media projects to an external disk, an optional read-only MCP server, and an installer. See the [roadmap](ROADMAP.md) and [all prototype screens](docs/telas.md).
+Reviewing in the app the plans that an assistant prepared through the optional MCP server (`faxina mcp`, off by default: it only reads and prepares plans), and an installer. See the [roadmap](ROADMAP.md) and [all prototype screens](docs/telas.md).
 
 ## Build and run
 

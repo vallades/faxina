@@ -403,13 +403,13 @@ extension DependencyScanner {
         }
     }
 
-    static func candidateID(ruleID: String, path: String) -> String {
+    public static func candidateID(ruleID: String, path: String) -> String {
         let digest = SHA256.hash(data: Data("\(ruleID)\0\(path)".utf8))
         return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// `yyyyMMdd-HHmmss-xxxx`, local time.
-    static func planID(at date: Date) -> String {
+    public static func planID(at date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)

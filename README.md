@@ -31,10 +31,11 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto |
 | Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto |
 | Arquivar em HD externo: copia, confere e só então, com outra confirmação, tira o original | ✅ pronto |
+| Assistentes (opcional): servidor MCP que só lê e monta planos; aplicar continua com você | 🚧 pelo Terminal |
 
 ## Para onde vai
 
-- **Assistentes (opcional):** servidor MCP que só lê e monta planos.
+- **Assistentes:** rever no app o plano que um assistente montou.
 - **Instalador** para quem não compila.
 
 A ordem de construção está no [roadmap](ROADMAP.md).
@@ -87,6 +88,7 @@ As ilustrações do app foram [geradas por IA](docs/assets.md).
 | `faxina apply <plano>` | confere tudo de novo, pede confirmação e remove |
 | `faxina log` | histórico do que foi removido |
 | `faxina config` | mostra a configuração em uso |
+| `faxina mcp` | servidor para assistentes, que procuram e montam planos |
 
 Todas as opções, o formato das regras e como os tamanhos são calculados estão na [documentação da linha de comando](docs/linha-de-comando.md).
 
@@ -100,7 +102,7 @@ Um app de limpeza pode causar perda de dados. Estas são as regras do projeto:
 - só se apaga de vez o que dá para recriar; o resto vai para a Lixeira;
 - links simbólicos não são seguidos, e a sua pasta pessoal não é aceita como raiz;
 - projetos com trabalho recente ficam de fora;
-- nenhum dado seu sai do seu Mac. A internet só é usada em Atualizações e na limpeza do Git LFS, quando você pede, e a tela diz antes quem será consultado.
+- nenhum dado seu sai do seu Mac. A internet só é usada em Atualizações e na limpeza do Git LFS, quando você pede, e a tela diz antes quem será consultado. A exceção é o acesso de assistentes, desligado até você ligar: eles recebem os caminhos (sem o seu nome de usuário) e os tamanhos das pastas de projetos parados.
 
 Achou uma falha que possa apagar o que não devia? Veja a [política de segurança](SECURITY.md).
 
