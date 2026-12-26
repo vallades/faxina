@@ -25,9 +25,13 @@ enum ProcessRunner {
     ///
     /// Its input is empty. With `keepsInputOpen`, it is a pipe where nothing is ever written,
     /// for a program that would keep reading an empty input again and again.
+    ///
+    /// When `isCancelled` starts to say so, it ends the same way as at the deadline, and
+    /// `CancellationError` is thrown.
     static func run(
         executableURL: URL, arguments: [String], environment: [String: String],
-        directory: URL? = nil, keepsInputOpen: Bool = false, timeout: TimeInterval, grace: TimeInterval = 0
+        directory: URL? = nil, keepsInputOpen: Bool = false, timeout: TimeInterval, grace: TimeInterval = 0,
+        isCancelled: (() -> Bool)? = nil
     ) throws -> Output {
         let process = Process()
         process.executableURL = executableURL
@@ -70,6 +74,12 @@ enum ProcessRunner {
             process.waitUntilExit()
         }
 
+        func checkCancellation() throws {
+            guard isCancelled?() == true else { return }
+            end()
+            throw CancellationError()
+        }
+
         // Both pipes are drained together so that neither can fill up and stall
         // the program.
         var descriptors = [output, errors].map {
@@ -79,6 +89,7 @@ enum ProcessRunner {
         var chunk = [UInt8](repeating: 0, count: 65_536)
         let deadline = Date().addingTimeInterval(timeout)
         while descriptors.contains(where: { $0.fd >= 0 }) {
+            try checkCancellation()
             let remaining = deadline.timeIntervalSinceNow
             if remaining <= 0 {
                 end()
@@ -86,7 +97,7 @@ enum ProcessRunner {
             }
             // Looked at before: whatever it wrote is already there to be read.
             let ended = !process.isRunning
-            let ready = poll(&descriptors, nfds_t(descriptors.count), Int32(min(remaining * 1000, 1000)) + 1)
+            let ready = poll(&descriptors, nfds_t(descriptors.count), Int32(min(remaining * 1000, isCancelled == nil ? 1000 : 200)) + 1)
             if ready < 0 {
                 if errno == EINTR { continue }
                 let code = errno
@@ -107,6 +118,7 @@ enum ProcessRunner {
         // It may close its outputs and go on.
         endInput()
         while process.isRunning {
+            try checkCancellation()
             if deadline.timeIntervalSinceNow <= 0 {
                 end()
                 throw Failure.timedOut

@@ -106,7 +106,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 
 ## 7. Aplicativos
 
-- [ ] Atualizações: Homebrew, App Store e feed do próprio app, mostrando a origem
+- [x] Atualizações: Homebrew, App Store e feed do próprio app, mostrando a origem
 - [x] Desinstalar com as sobras, tudo para a Lixeira
 - [x] Itens de início: desligar os agentes do usuário; para os demais, abrir Ajustes do Sistema
 
