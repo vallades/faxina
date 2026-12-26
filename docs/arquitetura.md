@@ -200,7 +200,18 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 - **Sem repetição:** há no máximo um de cada tipo. Dispensado, continua registrado até o problema passar, e por isso não volta. A exceção é o disco, que volta se o espaço livre cair a menos da metade do que era ao dispensar.
 - **O que não se sabe não muda nada:** uma leitura que falta não cria nem encerra um alerta. Uma Lixeira lida em parte pode criar, mas não encerra. Mais de 3 minutos entre duas leituras da memória, como quando o Mac dorme, zeram a contagem.
 - **Quando lê:** uma vez por minuto, com a Faxina aberta. A Lixeira da pasta pessoal é medida ao abrir o app e uma vez por dia; com o alerta dela aberto, ou se não deu para medir, de hora em hora e ao entrar na tela. As dos discos externos ficam de fora, para não acordar um disco.
-- **O que grava:** `~/.faxina/alerts.json`, com tipo, datas e o espaço livre ao dispensar. Nenhum nome. Se o arquivo não for o que a Faxina gravou, ou for um link, ela não o altera e segue só na memória.
+- **O que grava:** `~/.faxina/alerts.json`, com tipo, datas (inclusive a do último aviso) e o espaço livre ao dispensar. Nenhum nome. Se o arquivo não for o que a Faxina gravou, ou for um link, ela não o altera e segue só na memória.
+
+### Avisos do macOS
+
+`Notifier` é a única parte que fala com o `UserNotifications`, e nos testes é trocada. A permissão só é pedida quando a pessoa liga os avisos.
+
+- **Só disco e memória.** Bateria e Lixeira esperam na tela. Cada alerta gera um aviso, e cada tipo, no máximo um a cada 24 horas, mesmo que passe e volte. O que surge ao mesmo tempo vira um aviso só, que leva à tela Alertas.
+- **Silêncio** pela hora local, das 22h às 8h por padrão. O que surgir nesse período é avisado no fim, se ainda valer.
+- **O texto é fixo**, sem nomes nem medidas, porque pode aparecer na tela bloqueada.
+- **Clicar só abre a tela.** Não há botão no aviso. Dispensar o alerta, ou ele passar, retira o aviso da Central de Notificações.
+- **Com a janela em primeiro plano** o aviso não aparece, porque o alerta já está no menu lateral.
+- **Assinatura:** o macOS só aceita avisos de um `.app` assinado. A assinatura local muda a cada build, e ele pode pedir a permissão de novo. Um certificado em `FAXINA_SIGN_IDENTITY` evita isso.
 
 ## O que o macOS permite (sem administrador)
 

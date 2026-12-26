@@ -18,6 +18,7 @@ public final class AppState {
     public let network: NetworkModel
     public let menuBar: MenuBarModel
     public let alerts: AlertsModel
+    public let notices: NoticesModel
     public let settings: SettingsModel
     public let history: HistoryModel
     let rounds = Rounds()
@@ -27,6 +28,8 @@ public final class AppState {
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
     var section: Screen = .home
+    /// Brings the window to the front, creating it if it was closed.
+    @ObservationIgnored public var openWindow: () -> Void = {}
     /// The first run screen, also reachable from the settings.
     var showingOnboarding = false
 
@@ -46,6 +49,7 @@ public final class AppState {
         network = NetworkModel(environment: environment)
         menuBar = MenuBarModel(environment: environment)
         alerts = AlertsModel(environment: environment)
+        notices = NoticesModel(environment: environment, alerts: alerts)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -102,9 +106,13 @@ extension AppState {
         await disk.readSpace()
         // Before the record of the day, which may wait on another program.
         await checkAlerts()
+        await notices.tell()
         // Also counts the days when only the icon was there.
         await battery.noteToday()
     }
+
+    /// From a click on a notification.
+    public func open(notice id: String) { section = NoticesModel.screen(for: id) }
 
     func checkAlerts() async {
         await alerts.check(space: disk.space, capacity: battery.health?.capacity ?? battery.days.last?.capacity)

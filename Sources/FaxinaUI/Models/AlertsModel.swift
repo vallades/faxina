@@ -52,6 +52,8 @@ public final class AlertsModel {
     }
 
     @ObservationIgnored var now: () -> Date = { Date() }
+    /// With those still to be seen, when they change.
+    @ObservationIgnored var onChange: ([AlertKind]) -> Void = { _ in }
     /// Something is being removed.
     @ObservationIgnored var isBlocked: () -> Bool = { false }
 
@@ -93,6 +95,9 @@ public final class AlertsModel {
     func dismiss(_ kind: AlertKind) {
         keep(AlertRules.dismiss(kind, in: book, readings, now: now()))
     }
+
+    func untold(now: Date) -> [AlertKind] { AlertRules.untold(book, now: now) }
+    func markTold(_ kinds: [AlertKind], now: Date) { keep(AlertRules.markTold(kinds, in: book, now: now)) }
 
     // MARK: - Trash
 
@@ -170,11 +175,16 @@ public final class AlertsModel {
 
     // MARK: - Book
 
+    /// For tests.
+    func replace(_ book: AlertBook) { self.book = book }
+
     private func apply() { keep(AlertRules.next(book, readings, limits, now: now())) }
 
     private func keep(_ next: AlertBook) {
-        if next.alerts != book.alerts { isUnsaved = true }
+        if next.alerts != book.alerts || next.told != book.told { isUnsaved = true }
+        let hasChanged = next.visible != book.visible
         book = next
+        if hasChanged { onChange(next.visible) }
         guard isUnsaved, mayWrite else { return }
         do {
             try environment.alertStore.save(next)

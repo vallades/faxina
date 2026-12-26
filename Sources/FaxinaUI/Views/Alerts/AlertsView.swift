@@ -101,8 +101,6 @@ struct AlertsView: View {
 }
 
 extension AlertKind {
-    var isUrgent: Bool { self == .disk || self == .memory }
-
     /// Where something can be done about it.
     var screen: Screen {
         switch self {

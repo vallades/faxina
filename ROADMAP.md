@@ -97,7 +97,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 - [ ] Abrir com o Mac
 - [x] Alertas com ação sugerida: disco, memória, bateria, Lixeira
 - [ ] Verificação agendada, que só lê
-- [ ] Notificações e horário de silêncio
+- [x] Notificações e horário de silêncio
 - [ ] Ajustes completos
 
 **Telas:** alertas, notificações, ajustes.

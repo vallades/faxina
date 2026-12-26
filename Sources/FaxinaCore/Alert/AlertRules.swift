@@ -2,6 +2,9 @@ import Foundation
 
 public enum AlertKind: String, Sendable, CaseIterable {
     case disk, memory, battery, trash
+
+    /// The others can wait for the person to open Faxina.
+    public var isUrgent: Bool { self == .disk || self == .memory }
 }
 
 /// What is known now. `nil` is not known: it neither raises an alert nor ends one.
@@ -74,6 +77,8 @@ public struct ActiveAlert: Codable, Sendable, Equatable {
     public var dismissed: Date?
     /// The free space when the alert of the disk was dismissed.
     public var freeWhenDismissed: Int64?
+    /// When a notification was sent about it.
+    public var told: Date?
 
     public init(since: Date, dismissed: Date? = nil, freeWhenDismissed: Int64? = nil) {
         self.since = since
@@ -85,6 +90,8 @@ public struct ActiveAlert: Codable, Sendable, Equatable {
 public struct AlertBook: Sendable, Equatable {
     /// At most one of each kind.
     public var alerts: [AlertKind: ActiveAlert]
+    /// The last notification about each kind, which outlives the alert.
+    public var told: [AlertKind: Date]
     /// For how long the memory has been under pressure, or free of it. Never written.
     var memory: Streak?
 
@@ -94,8 +101,9 @@ public struct AlertBook: Sendable, Equatable {
         var last: Date
     }
 
-    public init(alerts: [AlertKind: ActiveAlert] = [:]) {
+    public init(alerts: [AlertKind: ActiveAlert] = [:], told: [AlertKind: Date] = [:]) {
         self.alerts = alerts
+        self.told = told
     }
 
     /// Those still to be seen.
@@ -155,8 +163,28 @@ public enum AlertRules {
     /// A book from the last time Faxina was open. Pressure on the memory does not outlast
     /// that time, unless it was dismissed: then it still counts as the same one.
     public static func reopened(_ book: AlertBook) -> AlertBook {
-        var next = AlertBook(alerts: book.alerts)
+        var next = AlertBook(alerts: book.alerts, told: book.told)
         if next.alerts[.memory]?.dismissed == nil { next.alerts[.memory] = nil }
+        return next
+    }
+
+    /// Worth a notification now: urgent, not told yet, and with a day since the last one
+    /// about the same thing.
+    public static func untold(_ book: AlertBook, now: Date) -> [AlertKind] {
+        book.visible.filter { kind in
+            guard kind.isUrgent, book.alerts[kind]?.told == nil else { return false }
+            // One from the future was left by a clock that was ahead.
+            guard let last = book.told[kind], last <= now else { return true }
+            return now.timeIntervalSince(last) >= 86_400
+        }
+    }
+
+    public static func markTold(_ kinds: [AlertKind], in book: AlertBook, now: Date) -> AlertBook {
+        var next = book
+        for kind in kinds {
+            next.alerts[kind]?.told = now
+            next.told[kind] = now
+        }
         return next
     }
 

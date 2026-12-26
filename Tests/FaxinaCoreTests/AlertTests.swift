@@ -188,12 +188,45 @@ private struct Fake {
     }
 }
 
+@Suite struct QuietHoursTests {
+    private func date(_ hour: Int, _ minute: Int = 0, _ calendar: Calendar = .current) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: hour, minute: minute)))
+    }
+
+    @Test func goPastMidnight() throws {
+        let quiet = QuietHours()
+        for (hour, minute, expected) in [(21, 59, false), (22, 0, true), (0, 0, true), (7, 59, true), (8, 0, false)] {
+            #expect(quiet.contains(try date(hour, minute)) == expected, "\(hour):\(minute)")
+        }
+    }
+
+    @Test func mayBeInTheMiddleOfTheDayOrNever() throws {
+        var quiet = QuietHours()
+        quiet.from = 12 * 60
+        quiet.to = 14 * 60
+        #expect(try [13, 14, 23].map { try quiet.contains(date($0)) } == [true, false, false])
+        quiet.to = quiet.from
+        #expect(!quiet.contains(try date(12)))
+        quiet = QuietHours()
+        quiet.isOn = false
+        #expect(!quiet.contains(try date(23)))
+    }
+
+    @Test func followTheTimeZone() throws {
+        var here = Calendar(identifier: .gregorian), there = here
+        here.timeZone = try #require(TimeZone(identifier: "America/Sao_Paulo"))
+        there.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let noon = try date(12, 0, here)
+        #expect(!QuietHours().contains(noon, calendar: here) && QuietHours().contains(noon, calendar: there))
+    }
+}
+
 @Suite struct AlertStoreTests {
     private let folder: URL
     private var store: AlertStore { AlertStore(fileURL: folder.appendingPathComponent("estado/alerts.json")) }
     private let book = AlertBook(alerts: [
         .disk: ActiveAlert(since: start, dismissed: start + 60, freeWhenDismissed: 4_000), .trash: ActiveAlert(since: start),
-    ])
+    ], told: [.memory: start])
 
     init() throws {
         folder = TestDirectory.base.appendingPathComponent("faxina-alertas-\(UUID().uuidString).noindex")
@@ -222,6 +255,13 @@ private struct Fake {
         try store.save(book)
         try Data(text.utf8).write(to: store.fileURL)
         #expect(throws: AlertStoreError.self) { try store.load() }
+    }
+
+    @Test func readsAFileFromBeforeTheNotifications() throws {
+        defer { remove() }
+        try store.save(book)
+        try Data(#"{"version":1,"alerts":{"disk":{"since":800000000}}}"#.utf8).write(to: store.fileURL)
+        #expect(try store.load() == AlertBook(alerts: [.disk: ActiveAlert(since: start)]))
     }
 
     @Test func refusesAFileTooLarge() throws {
@@ -270,6 +310,6 @@ private struct Fake {
         try store.save(book)
         let text = String(decoding: try Data(contentsOf: store.fileURL), as: UTF8.self)
         let words = Set(text.matches(of: /"([^"]+)"/).map { String($0.output.1) })
-        #expect(words == ["version", "alerts", "disk", "trash", "since", "dismissed", "freeWhenDismissed"])
+        #expect(words == ["version", "alerts", "disk", "memory", "trash", "since", "dismissed", "freeWhenDismissed", "told"])
     }
 }

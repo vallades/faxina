@@ -1,6 +1,7 @@
 import AppKit
 import FaxinaUI
 import SwiftUI
+import UserNotifications
 
 @main
 struct FaxinaApp: App {
@@ -8,14 +9,15 @@ struct FaxinaApp: App {
 
     var body: some Scene {
         Window("Faxina", id: "main") {
-            RootView(state: delegate.state)
+            RootView(state: delegate.state).modifier(WindowOpener(state: delegate.state))
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
         MenuBarExtra(isInserted: Bindable(delegate.state.menuBar).isOn) {
             MenuBarPanel(state: delegate.state)
         } label: {
-            MenuBarLabel(state: delegate.state)
+            // With every window closed, this is the only view left.
+            MenuBarLabel(state: delegate.state).modifier(WindowOpener(state: delegate.state))
         }
         .menuBarExtraStyle(.window)
     }
@@ -23,13 +25,24 @@ struct FaxinaApp: App {
 
 private struct MenuBarPanel: View {
     let state: AppState
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuPanel(state: state) {
-            openWindow(id: "main")
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate()
+        MenuPanel(state: state) { state.openWindow() }.modifier(WindowOpener(state: state))
+    }
+}
+
+/// Only a view can open a window. This keeps the way to do it for whoever is not one.
+private struct WindowOpener: ViewModifier {
+    let state: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            state.openWindow = {
+                openWindow(id: "main")
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate()
+            }
         }
     }
 }
@@ -53,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         state.start()
+        // Before the end of this method, or a click that opened the app would be lost.
+        if Notifier.isAvailable { UNUserNotificationCenter.current().delegate = self }
         // Without the icon, only the Dock is left to come back from. With no window either,
         // the app has nothing to show and quits, unless it is still removing something.
         state.menuBar.onChange = { [state] isOn in
@@ -102,5 +117,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Asked from the panel, with no window: it would open behind the other apps.
         NSApp.activate()
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    /// With the window in front, the alert is already in the sidebar.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        let isTest = notification.request.identifier == Notifier.testID
+        let isSeen = await MainActor.run { NSApp.isActive && Self.hasWindow() }
+        return isSeen && !isTest ? [] : [.banner, .list]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let id = response.notification.request.identifier
+        await MainActor.run {
+            state.open(notice: id)
+            state.openWindow()
+        }
     }
 }

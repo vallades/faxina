@@ -18,6 +18,7 @@ struct SettingsView: View {
                     idleDays(settings.idleDays)
                     menuBar
                     AlertSettings(model: state.alerts)
+                    NoticeSettingsView(model: state.notices)
                     firstRun
                     note
                 }
@@ -33,6 +34,7 @@ struct SettingsView: View {
                     VStack(spacing: 14) {
                         menuBar
                         AlertSettings(model: state.alerts)
+                        NoticeSettingsView(model: state.notices)
                     }
                     .frame(maxWidth: 680).padding(32).frame(maxWidth: .infinity)
                 }
@@ -91,7 +93,7 @@ struct SettingsView: View {
     }
 
     private var note: some View {
-        Text("As pastas e os dias valem também para o comando faxina, em ~/.faxina/config.json. O ícone e os alertas são só do app.")
+        Text("As pastas e os dias valem também para o comando faxina, em ~/.faxina/config.json. O ícone, os alertas e os avisos são só do app.")
             .font(.system(size: 12))
             .foregroundStyle(Theme.secondaryText)
             .textSelection(.enabled)
