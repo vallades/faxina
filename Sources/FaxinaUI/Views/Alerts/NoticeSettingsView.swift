@@ -13,7 +13,8 @@ struct NoticeSettingsView: View {
                     Text("Avisos do macOS").font(.system(size: 13, weight: .semibold))
                     Text(
                         "Mostra uma notificação quando o disco está quase cheio ou a memória fica sob pressão, "
-                            + "no máximo uma por dia de cada. O texto não cita apps, arquivos nem pastas.")
+                            + "no máximo uma por dia de cada, e quando a verificação agendada acha o que limpar. "
+                            + "O texto não cita apps, arquivos nem pastas.")
                         .font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }

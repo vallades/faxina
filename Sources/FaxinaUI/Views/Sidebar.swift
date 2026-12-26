@@ -116,8 +116,8 @@ struct Sidebar: View {
                 if entry.section == nil {
                     Text("em breve").font(.system(size: 9, weight: .semibold)).opacity(0.8)
                 }
-                if entry.section == .alerts, !state.alerts.visible.isEmpty {
-                    let count = state.alerts.visible.count
+                if entry.section == .alerts, state.waitingCount > 0 {
+                    let count = state.waitingCount
                     Text("\(count)")
                         .font(.system(size: 11, weight: .bold))
                         .monospacedDigit()
@@ -150,6 +150,11 @@ private struct FreeSpace: View {
                 ProgressView(value: Double(space.used), total: Double(space.total)).tint(Theme.lavender)
             }
         }
-        .task { await model.readSpace() }
+        .whileVisible {
+            while !Task.isCancelled {
+                await model.readSpace()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 }

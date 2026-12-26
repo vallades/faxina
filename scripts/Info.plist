@@ -25,11 +25,11 @@
 	<key>LSMultipleInstancesProhibited</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>A Faxina mede quanto espaço as pastas ocupam quando você pede, e procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
+	<string>A Faxina mede quanto espaço as pastas ocupam, quando você pede ou na agenda que você ligar, e procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>A Faxina mede quanto espaço as pastas ocupam quando você pede, e procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
+	<string>A Faxina mede quanto espaço as pastas ocupam, quando você pede ou na agenda que você ligar, e procura projetos parados e arquivos grandes ou repetidos nas pastas que você escolher.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>A Faxina mede quanto espaço as pastas ocupam e mostra os arquivos baixados quando você pede, e procura projetos e arquivos nas pastas que você escolher.</string>
+	<string>A Faxina mede quanto espaço as pastas ocupam e mostra os arquivos baixados, quando você pede ou na agenda que você ligar, e procura projetos e arquivos nas pastas que você escolher.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

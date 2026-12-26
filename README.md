@@ -23,6 +23,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Apagar ou mandar para a Lixeira, com confirmação, simulação e histórico | ✅ pronto |
 | App com interface para essa limpeza | ✅ pronto, compilado a partir do código |
 | Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto, compilado a partir do código |
+| Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto, compilado a partir do código |
 
 ## Para onde vai
 
@@ -73,6 +74,8 @@ Para o app, monte e abra `dist/Faxina.app`:
 ./scripts/build-app.sh
 open dist/Faxina.app
 ```
+
+A cópia que você compila tem assinatura local, que muda a cada build. Por isso o macOS pode pedir de novo a permissão de pastas e de notificações, e "Abrir com o Mac" pode precisar ser ligado outra vez. Se você tem um certificado de desenvolvedor, passe o nome dele em `FAXINA_SIGN_IDENTITY` ao montar o app.
 
 As ilustrações do app foram [geradas por IA](docs/assets.md).
 

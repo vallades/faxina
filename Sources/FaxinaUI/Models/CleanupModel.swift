@@ -61,7 +61,9 @@ public final class CleanupModel {
 
     // MARK: - Scan
 
-    public func scan() async {
+    public func scan() async { await scan(keepsPlan: true) }
+
+    func scan(keepsPlan: Bool) async {
         guard !isCleaning else { return }
         search?.cancel()
         let run = start(.scanning)
@@ -76,6 +78,7 @@ public final class CleanupModel {
             suggested = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
             selection = suggested
             phase = .results(plan)
+            guard keepsPlan else { return }
             // As the command line does, so that `faxina show` can read it.
             do {
                 try environment.plans.save(plan)

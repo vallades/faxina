@@ -19,6 +19,8 @@ public final class AppState {
     public let menuBar: MenuBarModel
     public let alerts: AlertsModel
     public let notices: NoticesModel
+    public let schedule: ScheduleModel
+    public let loginItem: LoginItemModel
     public let settings: SettingsModel
     public let history: HistoryModel
     let rounds = Rounds()
@@ -28,6 +30,7 @@ public final class AppState {
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
     var section: Screen = .home
+    var settingsTab = SettingsTab.general
     /// Brings the window to the front, creating it if it was closed.
     @ObservationIgnored public var openWindow: () -> Void = {}
     /// The first run screen, also reachable from the settings.
@@ -50,6 +53,8 @@ public final class AppState {
         menuBar = MenuBarModel(environment: environment)
         alerts = AlertsModel(environment: environment)
         notices = NoticesModel(environment: environment, alerts: alerts)
+        schedule = ScheduleModel(environment: environment, smart: smart)
+        loginItem = LoginItemModel(environment: environment)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -63,6 +68,8 @@ public final class AppState {
             alerts.forgetTrash()
             disk.reset()
             smart.reset()
+            schedule.markSeen()
+            schedule.readCoverage()
         }
         settings.isLocked = { [weak self] in self?.isActing == true }
         // Only one screen removes at a time. None is acting when it asks.
@@ -89,6 +96,9 @@ public final class AppState {
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }
+        schedule.isBlocked = { [weak self] in self?.isActing ?? true }
+        schedule.onSeen = { [weak self] in self?.notices.withdrawOld() }
+        notices.finishedScan = { [weak self] in self?.finishedScan }
         alerts.isBlocked = { [weak self] in self?.isActing == true }
         trash.onMeasured = { [weak self] in self?.alerts.note(trash: $0, measuredAt: $1) }
         rounds.work = { [weak self] in await self?.goAround() }
@@ -106,10 +116,11 @@ extension AppState {
 
     /// The free space, the record of the day and the alerts.
     func goAround() async {
-        await disk.readSpace()
+        await disk.refreshSpace()
         // Before the record of the day, which may wait on another program.
         await checkAlerts()
         await notices.tell()
+        await schedule.check()
         // Also counts the days when only the icon was there.
         await battery.noteToday()
     }
@@ -118,6 +129,21 @@ extension AppState {
     public func open(notice id: String) {
         showingOnboarding = false
         section = NoticesModel.screen(for: id)
+        if section == .settings { settingsTab = .alerts }
+    }
+
+    func openSettings(_ tab: SettingsTab) {
+        settingsTab = tab
+        section = .settings
+    }
+
+    /// A scheduled scan that nobody saw yet and that found something to clean: with
+    /// nothing, there is nothing to interrupt anyone for.
+    var finishedScan: Date? { smart.total > 0 ? schedule.unseen : nil }
+
+    /// The alerts, and what the schedule has to say.
+    var waitingCount: Int {
+        alerts.visible.count + (finishedScan == nil ? 0 : 1) + (schedule.needsScan ? 1 : 0)
     }
 
     func checkAlerts() async {

@@ -20,6 +20,11 @@ public final class NoticesModel {
     }
 
     @ObservationIgnored var now: () -> Date = { Date() }
+    /// When the scheduled scan that nobody saw finished, if it found something.
+    @ObservationIgnored var finishedScan: () -> Date? = { nil }
+    /// The last one told. The result does not outlive the app either.
+    private var toldScan: Date?
+    private var untoldScan: Date? { finishedScan().flatMap { $0 == toldScan ? nil : $0 } }
 
     private let notifier: Notifier
     private let preference: NoticePreference
@@ -38,9 +43,11 @@ public final class NoticesModel {
     /// from the last time Faxina was open.
     func withdrawOld() {
         let kinds = alerts.visible
+        let hasScan = finishedScan() != nil
         notifier.withdraw(
             AlertKind.allCases.filter { !kinds.contains($0) }.map(\.rawValue)
-                + (kinds.contains(where: \.isUrgent) ? [] : [Self.together]))
+                + (hasScan ? [] : [Self.scan])
+                + (hasScan || kinds.contains(where: \.isUrgent) ? [] : [Self.together]))
     }
 
     /// The choice may have changed in the system settings.
@@ -56,10 +63,11 @@ public final class NoticesModel {
             guard await ask() else { return }
             // Those are on screen right now.
             alerts.markTold(alerts.visible, sent: false, now: now())
+            toldScan = finishedScan()
         }
         settings.isOn = isOn
         preference.save(settings)
-        if !isOn { notifier.withdraw(AlertKind.allCases.map(\.rawValue) + [Self.together]) }
+        if !isOn { notifier.withdraw(AlertKind.allCases.map(\.rawValue) + [Self.scan, Self.together]) }
     }
 
     /// Also when macOS forgot the answer, which happens to an app that was built again.
@@ -93,19 +101,26 @@ public final class NoticesModel {
     /// Once a minute. What comes up in the quiet hours is told when they end, if it is
     /// still there.
     func tell() async {
+        // Cleaned on its own screen, for example.
+        if let toldScan, finishedScan() != toldScan {
+            self.toldScan = nil
+            withdrawOld()
+        }
         guard settings.isOn, !isTelling, !quiet.contains(now()) else { return }
-        guard !alerts.untold(now: now()).isEmpty else { return }
+        guard !alerts.untold(now: now()).isEmpty || untoldScan != nil else { return }
         isTelling = true
         defer { isTelling = false }
         await readStatus()
         // Much may have changed while macOS answered.
         let kinds = alerts.untold(now: now())
-        guard status == .allowed, settings.isOn, !kinds.isEmpty else { return }
-        let notice = NoticeText.notice(kinds)
+        let scan = untoldScan
+        guard status == .allowed, settings.isOn, !kinds.isEmpty || scan != nil else { return }
+        let notice = NoticeText.notice(kinds, hasScan: scan != nil)
         do {
             try await notifier.send(notice)
             alerts.markTold(kinds, now: now())
-            // Dismissed, over or turned off while it was on its way.
+            if let scan { toldScan = scan }
+            // Dismissed, seen, over or turned off while it was on its way.
             withdrawOld()
             if !settings.isOn { notifier.withdraw([notice.id]) }
         } catch {
@@ -114,10 +129,12 @@ public final class NoticesModel {
     }
 
     nonisolated static let together = "alertas"
+    nonisolated static let scan = "agenda"
 
     /// Where a click on a notification leads.
     nonisolated static func screen(for id: String) -> Screen {
-        AlertKind(rawValue: id)?.screen ?? (id == NoticeText.test.id ? .settings : .alerts)
+        if let kind = AlertKind(rawValue: id) { return kind.screen }
+        return id == scan ? .smartScan : id == NoticeText.test.id ? .settings : .alerts
     }
 }
 
@@ -127,8 +144,13 @@ enum NoticeText {
     static let failure =
         "O macOS não aceitou mostrar avisos desta cópia da Faxina. Os alertas continuam na tela Alertas e no painel da barra."
 
-    static func notice(_ kinds: [AlertKind]) -> Notice {
-        guard let kind = kinds.first, kinds.count == 1 else {
+    static func notice(_ kinds: [AlertKind], hasScan: Bool = false) -> Notice {
+        if kinds.isEmpty {
+            return Notice(
+                id: NoticesModel.scan, title: "A verificação agendada terminou",
+                body: "Há o que limpar. Nada foi apagado: só você decide.")
+        }
+        guard let kind = kinds.first, kinds.count == 1, !hasScan else {
             return Notice(
                 id: NoticesModel.together, title: "Há alertas esperando por você",
                 body: "Abra a Faxina para ver o que fazer.")

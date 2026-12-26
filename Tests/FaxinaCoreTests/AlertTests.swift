@@ -236,6 +236,72 @@ private struct Fake {
     }
 }
 
+@Suite struct ScanScheduleTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }()
+
+    private func date(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute)))
+    }
+
+    /// Mondays at 10, since Monday, March 2nd, at noon.
+    private func schedule() throws -> ScanSchedule {
+        var schedule = ScanSchedule()
+        schedule.isOn = true
+        schedule.since = try date(3, 2, 12)
+        return schedule
+    }
+
+    @Test func onceAWeekAtTheChosenTime() throws {
+        var schedule = try schedule()
+        #expect(!schedule.isDue(try date(3, 2, 12, 1), calendar: calendar))
+        #expect(!schedule.isDue(try date(3, 9, 9, 59), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 9, 10, 1), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 30, 23), calendar: calendar))
+        #expect(schedule.next(after: try date(3, 2, 12), calendar: calendar) == (try date(3, 9, 10)))
+        schedule.since = try date(3, 30, 23)
+        #expect(!schedule.isDue(try date(4, 1, 12), calendar: calendar))
+        schedule.isOn = false
+        #expect(!schedule.isDue(try date(5, 1, 12), calendar: calendar))
+        #expect(schedule.next(after: try date(5, 1, 12), calendar: calendar) == nil)
+    }
+
+    @Test func everyDay() throws {
+        var schedule = try schedule()
+        schedule.isDaily = true
+        #expect(!schedule.isDue(try date(3, 3, 9), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 3, 10, 1), calendar: calendar))
+    }
+
+    /// On March 8th, 2026, two o'clock does not exist in New York. On November 1st, one
+    /// o'clock comes twice.
+    @Test func whenTheClocksChange() throws {
+        var schedule = try schedule()
+        schedule.isDaily = true
+        schedule.time = 2 * 60
+        schedule.since = try date(3, 7, 12)
+        #expect(!schedule.isDue(try date(3, 8, 1, 59), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 8, 3, 1), calendar: calendar))
+        schedule.time = 60
+        let midnight = try date(11, 1, 0)
+        schedule.since = midnight - 3600
+        #expect(schedule.isDue(midnight + 3660, calendar: calendar))
+        schedule.since = midnight + 3660
+        #expect(!schedule.isDue(midnight + 2 * 3600 + 120, calendar: calendar))
+        #expect(!schedule.isDue(midnight + 12 * 3600, calendar: calendar))
+        #expect(schedule.isDue(try date(11, 2, 1, 1), calendar: calendar))
+    }
+
+    @Test func withoutAStartNothingIsOwed() {
+        var schedule = ScanSchedule()
+        schedule.isOn = true
+        #expect(!schedule.isDue(start, calendar: calendar))
+    }
+}
+
 @Suite struct AlertStoreTests {
     private let folder: URL
     private var store: AlertStore { AlertStore(fileURL: folder.appendingPathComponent("estado/alerts.json")) }

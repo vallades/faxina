@@ -16,9 +16,9 @@ struct AlertsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ScreenHeader(title: "Alertas", subtitle: "A Faxina avisa e sugere. Quem decide é você.")
-                    if model.visible.isEmpty { nothing }
+                    if state.waitingCount == 0 { nothing }
                     section("Precisam de você", model.visible.filter(\.isUrgent))
-                    section("Quando der", model.visible.filter { !$0.isUrgent })
+                    section("Quando der", model.visible.filter { !$0.isUrgent }, scan: state.finishedScan, needsScan: state.schedule.needsScan)
                 }
                 .padding(24)
             }
@@ -49,41 +49,63 @@ struct AlertsView: View {
         .padding(.vertical, 60)
     }
 
-    @ViewBuilder private func section(_ title: String, _ kinds: [AlertKind]) -> some View {
-        if !kinds.isEmpty {
+    @ViewBuilder private func section(_ title: String, _ kinds: [AlertKind], scan: Date? = nil, needsScan: Bool = false) -> some View {
+        if !kinds.isEmpty || scan != nil || needsScan {
             Text(title).font(.system(size: 15, weight: .bold)).padding(.top, 6)
-            ForEach(kinds, id: \.self) { card($0) }
+            ForEach(kinds, id: \.self) { kind in
+                card(
+                    kind.icon, isUrgent: kind.isUrgent, title: AlertText.title(kind),
+                    detail: AlertText.detail(kind, model.readings, days: state.battery.days),
+                    since: model.book.alerts[kind]?.since, action: AlertText.action(kind), screen: kind.screen
+                ) { model.dismiss(kind) }
+            }
+            if let scan {
+                card(
+                    "calendar", isUrgent: false, title: "A verificação agendada terminou",
+                    detail: SmartText.summary(state.smart) + " Nada foi apagado: só você decide.",
+                    since: scan, action: "Ver resultado", screen: .smartScan
+                ) { state.schedule.markSeen() }
+            }
+            if needsScan {
+                card(
+                    "calendar.badge.exclamationmark", isUrgent: false, title: "A verificação agendada espera por você",
+                    detail: ScheduleText.need, since: nil, action: "Verificar", screen: .smartScan
+                ) { state.schedule.hideNeed() }
+            }
         }
     }
 
-    private func card(_ kind: AlertKind) -> some View {
+    private func card(
+        _ icon: String, isUrgent: Bool, title: String, detail: String, since: Date?, action: String, screen: Screen,
+        dismiss: @escaping () -> Void
+    ) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: kind.icon)
-                .font(.system(size: kind.isUrgent ? 30 : 20))
-                .foregroundStyle(kind.isUrgent ? Theme.coral : Theme.amber)
+            Image(systemName: icon)
+                .font(.system(size: isUrgent ? 30 : 20))
+                .foregroundStyle(isUrgent ? Theme.coral : Theme.amber)
                 .frame(width: 44)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(AlertText.title(kind)).font(.system(size: kind.isUrgent ? 18 : 14, weight: .bold))
-                Text(AlertText.detail(kind, model.readings, days: state.battery.days))
+                Text(title).font(.system(size: isUrgent ? 18 : 14, weight: .bold))
+                Text(detail)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                if let since = model.book.alerts[kind]?.since {
+                if let since {
                     Text(AlertText.since(since)).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Button("Dispensar") { model.dismiss(kind) }
+                Button("Dispensar", action: dismiss)
                     .buttonStyle(CapsuleButtonStyle())
-                    .accessibilityLabel("Dispensar: \(AlertText.title(kind))")
-                Button(AlertText.action(kind)) { state.section = kind.screen }
-                    .buttonStyle(CapsuleButtonStyle(prominent: kind.isUrgent))
+                    .accessibilityLabel("Dispensar: \(title)")
+                Button(action) { state.section = screen }
+                    .buttonStyle(CapsuleButtonStyle(prominent: isUrgent))
             }
             .fixedSize()
         }
-        .card(padding: kind.isUrgent ? 20 : 16)
+        .card(padding: isUrgent ? 20 : 16)
     }
 
     private var footer: some View {
@@ -93,7 +115,7 @@ struct AlertsView: View {
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Escolher alertas") { state.section = .settings }.buttonStyle(CapsuleButtonStyle())
+            Button("Escolher alertas") { state.openSettings(.alerts) }.buttonStyle(CapsuleButtonStyle())
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)

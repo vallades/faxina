@@ -22,6 +22,13 @@ struct SmartScanView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .whileVisible {
+            // It may finish with this screen already open, and with nobody in front of it.
+            while !Task.isCancelled {
+                state.schedule.markSeenIfInUse()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private var start: some View {
@@ -37,7 +44,7 @@ struct SmartScanView: View {
     }
 
     private func scanning(_ current: SmartScanModel.Step) -> some View {
-        let steps = SmartScanModel.Step.allCases
+        let steps = model.steps
         let position = steps.firstIndex(of: current) ?? 0
         return VStack(spacing: 16) {
             Art(name: .broom, side: 120)
@@ -131,7 +138,7 @@ private struct SmartResultsView: View {
                         Text(DisplayText.size(model.total)).font(.system(size: 52, weight: .bold)).monospacedDigit()
                     }
                 }
-                Text(SmartText.when(date) + SmartText.gap(total: model.total, model.coverage, old: model.hasOldTotal))
+                Text(SmartText.when(date, isScheduled: model.isScheduled) + SmartText.gap(total: model.total, model.coverage, old: model.hasOldTotal))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -263,7 +270,8 @@ extension SmartScanModel.Step {
         case .scanning(let step): "Verificando agora: \(step.title)."
         case .results(let date):
             headline(total: model.total, model.coverage)
-                + (model.total > 0 ? " " + CleanupText.upTo(model.total) : "") + ". " + when(date)
+                + (model.total > 0 ? " " + CleanupText.upTo(model.total) : "") + ". "
+                + when(date, isScheduled: model.isScheduled)
                 + (model.hasOldTotal ? oldTotal : "")
         }
     }
@@ -294,10 +302,11 @@ extension SmartScanModel.Step {
         return before + rest
     }
 
-    static func when(_ date: Date, now: Date = Date()) -> String {
-        Calendar.current.isDate(date, inSameDayAs: now)
-            ? "Verificado hoje às " + String(DisplayText.dateTime(date).suffix(5)) + "."
-            : "Verificado em " + DisplayText.dateTime(date) + "."
+    static func when(_ date: Date, isScheduled: Bool = false, now: Date = Date()) -> String {
+        let how = isScheduled ? "Verificado pela agenda" : "Verificado"
+        return Calendar.current.isDate(date, inSameDayAs: now)
+            ? "\(how) hoje às " + String(DisplayText.dateTime(date).suffix(5)) + "."
+            : "\(how) em " + DisplayText.dateTime(date) + "."
     }
 
     static func value(_ status: Status) -> String {
@@ -310,6 +319,7 @@ extension SmartScanModel.Step {
         case .noFolder: "Sem pasta escolhida"
         case .failed: "Não deu para verificar"
         case .inUse: "Em uso"
+        case .leftOut: "Fora da agenda"
         case .notChecked: "Não verificado"
         }
     }
@@ -331,6 +341,7 @@ extension SmartScanModel.Step {
         case .noFolder: "Abra para escolher onde procurar."
         case .failed(let reason): reason
         case .inUse: "Há cópias de um arquivo só, com algo marcado. Abra para terminar."
+        case .leftOut: "A verificação agendada não compara arquivos. Abra para procurar."
         case .notChecked: "Verifique de novo, ou abra para procurar só aqui."
         }
     }
@@ -339,7 +350,7 @@ extension SmartScanModel.Step {
         switch status {
         case .found(_, _, let incomplete): incomplete
         case .noFolder, .failed, .cleaned(false): true
-        case .searching, .cleaned(true), .outdated, .inUse, .notChecked: false
+        case .searching, .cleaned(true), .outdated, .inUse, .leftOut, .notChecked: false
         }
     }
 

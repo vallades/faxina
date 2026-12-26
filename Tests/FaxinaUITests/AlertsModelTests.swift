@@ -46,10 +46,12 @@ import Testing
         #expect(state.alerts.visible.isEmpty)
         #expect(!box.exists("home/.faxina/alerts.json"))
         mac.free = 5_000_000
+        await state.disk.readSpace()
         await state.goAround()
         #expect(state.alerts.visible == [.disk])
         #expect(box.exists("home/.faxina/alerts.json"))
         mac.free = 90_000_000
+        await state.disk.readSpace()
         await state.goAround()
         #expect(state.alerts.visible.isEmpty)
     }
@@ -68,6 +70,7 @@ import Testing
         await second.goAround()
         #expect(second.alerts.visible.isEmpty)
         mac.free = 2_000_000
+        await second.disk.readSpace()
         await second.goAround()
         #expect(second.alerts.visible == [.disk])
     }
