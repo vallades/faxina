@@ -7,6 +7,7 @@ public final class AppState {
     public let cleanup: CleanupModel
     public let junk: JunkModel
     public let tools: ToolsModel
+    public let uninstall: UninstallModel
     public let files: LargeFilesModel
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
@@ -26,7 +27,7 @@ public final class AppState {
     let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
     public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles }
-    public var isMovingFiles: Bool { movers.contains(where: \.isMoving) }
+    public var isMovingFiles: Bool { uninstall.isMoving || movers.contains(where: \.isMoving) }
     /// Every screen that moves personal files.
     private var movers: [FileMoveModel] { [files, duplicates, downloads] }
     var section: Screen = .home
@@ -40,6 +41,7 @@ public final class AppState {
         cleanup = CleanupModel(environment: environment)
         junk = JunkModel(environment: environment)
         tools = ToolsModel(environment: environment)
+        uninstall = UninstallModel(environment: environment)
         files = LargeFilesModel(environment: environment)
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
@@ -63,6 +65,7 @@ public final class AppState {
             cleanup.reset()
             junk.reset()
             tools.reset()
+            uninstall.reset()
             movers.forEach { $0.reset() }
             trash.reset()
             alerts.forgetTrash()
@@ -80,6 +83,11 @@ public final class AppState {
         tools.isBlocked = { [weak self] in self?.isActing == true }
         // What the tools clean does not go to the Trash.
         tools.onCleaned = { [weak self] in self?.disk.noteRemoval() }
+        uninstall.isBlocked = { [weak self] in self?.isActing == true }
+        uninstall.onMoved = { [weak self] gone in
+            if !gone.isEmpty { self?.noteRemoval() }
+            self?.junk.note(gone: gone)
+        }
         let known = KnownCopies()
         junk.known = known
         junk.onCleaned = { [weak self] gone in
@@ -166,6 +174,6 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, live, battery, network
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, live, battery, network
     case alerts, history, settings
 }

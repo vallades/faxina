@@ -42,7 +42,7 @@ struct Sidebar: View {
             "Aplicativos",
             [
                 Entry(title: "Atualizações", icon: "arrow.triangle.2.circlepath"),
-                Entry(title: "Desinstalar", icon: "macwindow"),
+                Entry(title: "Desinstalar", icon: "macwindow", section: .uninstall),
                 Entry(title: "Itens de início", icon: "power"),
             ]
         ),

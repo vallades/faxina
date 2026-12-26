@@ -112,6 +112,42 @@ public struct Remover: Sendable {
         return destination
     }
 
+    /// The same for one file, that has to be the very one `expecting` describes.
+    public func moveFileToTrash(_ path: String, expecting: FileIdentity) throws -> URL? {
+        let components = SafetyFS.split(path)
+        guard path.hasPrefix("/"), !path.utf8.contains(0), components.count >= 2, !components.contains(".."),
+            let name = components.last
+        else { throw RemoverError.failed(path: path, detail: "caminho inválido", partial: false) }
+        let parent = open(SafetyFS.join(components.dropLast()), O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard parent >= 0 else {
+            if errno == ELOOP { throw RemoverError.symbolicLink(path) }
+            throw RemoverError.failed(path: path, detail: SystemMessage.describe(errno: errno), partial: false)
+        }
+        defer { close(parent) }
+        var info = stat()
+        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw RemoverError.changed(path) }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw RemoverError.symbolicLink(path) }
+        guard try PathGuard.identity(of: URL(fileURLWithPath: path)) == expecting else { throw RemoverError.changed(path) }
+        guard info.st_flags & Self.lockedFlags == 0 else {
+            throw RemoverError.failed(path: path, detail: "está bloqueado no Finder", partial: false)
+        }
+        let destination: URL?
+        do {
+            destination = try trash(URL(fileURLWithPath: path, isDirectory: false))
+        } catch let error as RemoverError {
+            throw error
+        } catch {
+            throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
+        }
+        if let destination, case .success(let arrived) = SafetyFS.lstat(destination.path),
+            arrived.id.device != expecting.device || arrived.id.inode != expecting.inode
+        {
+            throw RemoverError.failed(
+                path: path, detail: "o que chegou à Lixeira não é o arquivo conferido, confira lá", partial: true)
+        }
+        return destination
+    }
+
     /// Flags that stop a removal: locked in Finder, or append only.
     private static let lockedFlags = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
 

@@ -48,6 +48,13 @@ struct Tone {
 }
 
 extension Tone {
+    static let rose = Tone(
+        gradient: [
+            Color(red: 0.38, green: 0.07, blue: 0.18), Color(red: 0.21, green: 0.05, blue: 0.15),
+            Color(red: 0.12, green: 0.04, blue: 0.11),
+        ],
+        glows: [Color(red: 0.74, green: 0.16, blue: 0.30), Color(red: 0.40, green: 0.16, blue: 0.66)],
+        sheet: Color(red: 0.25, green: 0.09, blue: 0.17))
     static let blue = Tone(
         gradient: [
             Color(red: 0.14, green: 0.18, blue: 0.48), Color(red: 0.10, green: 0.09, blue: 0.30),
@@ -83,6 +90,7 @@ extension Screen {
         switch self {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
+        case .uninstall: .rose
         case .diskMap, .network: .blue
         case .junk, .battery: .green
         case .live: .teal

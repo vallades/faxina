@@ -84,7 +84,7 @@ struct Sandbox: Sendable {
         let config = Config(roots: [url("work").path], protectedPaths: [], idleDays: 0, rules: [rule],
             fileRoots: [url("home/Docs").path])
         let trash = url("trash")
-        return AppEnvironment(
+        var environment = AppEnvironment(
             scanConfig: { config },
             applyConfig: { [protected] in
                 var current = config
@@ -107,6 +107,11 @@ struct Sandbox: Sendable {
             schedulePreference: SchedulePreference(load: { .init() }, save: { _ in }), loginItem: .none, isInUse: { false }, identity: { "teste" },
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
+        environment.systemLibrary = url("system")
+        environment.caskrooms = [url("Caskroom")]
+        environment.appCopies = { _ in [] }
+        environment.agents = LaunchControl(stop: { _, _ in true }, start: { _, _ in })
+        return environment
     }
 }
 

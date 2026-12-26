@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Desinstalar**: o app vai para a Lixeira junto com o que deixou pelo Mac. Só vem marcado o que tem o identificador exato do app; pastas em que só o nome confere vêm desmarcadas. O que outro app instalado também usa fica. Apps abertos, da Apple ou que instalam partes no sistema não saem por aqui.
 - **Verificação agendada**, desligada até você ligar: faz a verificação inteligente uma vez por semana ou por dia, na hora escolhida. Só lê. Por padrão, só na tomada; se o Mac estava dormindo, verifica uma vez ao voltar. Não mexe em telas com algo marcado e deixa os duplicados de fora. O que ela achar aparece em Alertas.
 - **Abrir com o Mac**, desligado por padrão: a Faxina abre só na barra de menus, sem janela.
 - Ajustes em seções: Geral, Alertas, Agenda e Pastas.

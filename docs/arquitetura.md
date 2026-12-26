@@ -139,6 +139,39 @@ A Faxina não apaga nada aqui: quem apaga é o comando de cada ferramenta. `Tool
 - **O que a busca muda num repositório:** nenhum arquivo. O Git LFS cria e apaga um arquivo temporário na própria pasta `.git/lfs/tmp`. Se já houver restos ali, ele os apagaria só de simular, então o repositório fica de fora.
 - Cada comando entra no histórico antes de rodar, com o espaço medido antes e depois. O que ele apaga não passa pela Lixeira.
 
+## Desinstalar
+
+`AppScanner` lista os apps de `/Applications` e `~/Applications`, com um nível de subpasta, e procura o que cada um deixou em `~/Library`. Só lê. `AppUninstaller` confere, e depois da confirmação move para a Lixeira. Nada é apagado de vez.
+
+**O que conta como sobra.** Os lugares são fixos no código: dados, caches, preferências, contêineres, dados de internet, janelas salvas, logs, scripts e agentes.
+
+| Sinal | Como vem |
+|---|---|
+| Identificador exato do app, ou de uma extensão dentro dele cujo identificador começa com o do app | marcado |
+| Agente em `~/Library/LaunchAgents` cujo programa fica dentro do app, com um nome que nenhum outro usa | marcado |
+| Grupo compartilhado que o app declara: existe para ser dividido, e quem divide pode não estar à vista | desmarcado |
+| Pasta em que só o nome do app confere | desmarcado |
+| Usado por outro app instalado, inclusive por um componente dentro dele, ou por outra cópia do mesmo app | fica, e a tela diz por quê |
+| Agente que fala do app, mas abre um programa de fora dele | fica, e a tela diz por quê |
+| Link simbólico, pasta protegida ou com uma protegida dentro | fica |
+
+O que vem do app (identificador, nome, direitos da assinatura) é tratado como dado não confiável: só vira parte de um caminho se tiver letras, números, ponto, hífen e sublinhado (identificador) ou não tiver barra nem dois-pontos (nome). Nomes de pastas do macOS e dos apps dele são recusados. A assinatura não é validada: um app mal-intencionado pode dizer que é outro que o macOS não conhece, e aí a proteção é a lista da confirmação.
+
+**Quem não sai:** apps da Apple e a própria Faxina nem aparecem; apps que trazem extensões ou serviços do sistema, ou que têm um agente, serviço ou ferramenta em `/Library`, mandam para o desinstalador do fabricante. Um app que exige senha de administrador sai pelo Finder, e a Faxina oferece as sobras depois.
+
+**A ordem:**
+
+1. Depois da confirmação, o app é procurado de novo. Se mudou, se está aberto ou se agora tem partes no sistema, nada acontece.
+2. Os agentes marcados param, com `launchctl bootout`, e só se o que está rodando com aquele nome veio daquele arquivo. O que eles gravam ao parar é levado em conta.
+3. O app vai para a Lixeira. Se ele não sair, as sobras ficam e os agentes que estavam rodando voltam.
+4. As sobras vão uma a uma. Antes de cada uma, a Faxina confere se o app continua fora, se ela ainda é proposta, se é a mesma que foi mostrada e se nada a usa. Se uma atualização puser o app de volta, o resto fica.
+
+O histórico é gravado antes e depois de cada item. O que não saiu pode ser tentado de novo na mesma tela.
+
+Quando um app some enquanto a tela está aberta, as sobras dele aparecem, mas desmarcadas: uma atualização também tira o app do lugar por um momento.
+
+Sem o Acesso Total ao Disco, `Containers` e `Group Containers` não são nem consultados, porque o macOS perguntaria a cada app. A tela avisa.
+
 ## Verificação inteligente
 
 O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha. A medida das Lixeiras não dá para corrigir assim: depois de uma remoção, o cartão pede para verificar de novo.
