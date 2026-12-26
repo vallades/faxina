@@ -25,6 +25,8 @@ public struct AppEnvironment: Sendable {
         NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0).map(\.path)
     }
     public var agents = LaunchControl.system
+    /// What is known of the disk that holds an open folder.
+    public var archiveVolume: @Sendable (Int32) -> ArchiveVolume? = { ArchiveVolume.read($0) }
     /// The only use of the network.
     public var updates = UpdateFetcher.live
     /// Whether an agent was turned off in the system settings.

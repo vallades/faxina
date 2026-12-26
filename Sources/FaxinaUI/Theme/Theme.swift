@@ -91,7 +91,7 @@ extension Screen {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
         case .uninstall, .launchItems, .updates: .rose
-        case .diskMap, .network: .blue
+        case .diskMap, .network, .archive: .blue
         case .junk, .battery: .green
         case .live: .teal
         case .alerts: .ember
@@ -211,7 +211,10 @@ struct ScreenHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.system(size: 26, weight: .bold))
             if let subtitle {
-                Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.secondaryText)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

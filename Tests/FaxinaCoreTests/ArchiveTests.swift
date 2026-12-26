@@ -5,12 +5,12 @@ import Testing
 @testable import FaxinaCore
 
 /// A fake home and, beside it, a folder that poses as the external disk.
-private struct ArchiveSandbox {
+struct ArchiveSandbox {
     let files: FileSandbox
 
     init() throws {
         files = try FileSandbox()
-        for folder in ["home/Projetos", "hd/Arquivo"] { try files.folder(folder) }
+        for folder in ["home/Projetos", "hd/Arquivo", "lixeira"] { try files.folder(folder) }
     }
 
     func remove() { files.remove() }
@@ -33,6 +33,28 @@ private struct ArchiveSandbox {
         if !flushing { hooks.sync = { _ in 0 } }
         return Archiver(
             config: files.config(protected: protected), history: history ?? files.history, inUse: inUse,
+            home: files.home, volume: { _ in disk }, hooks: hooks)
+    }
+
+    /// A Trash of its own, where things keep their names.
+    var throwAway: Remover.Trash {
+        let folder = path("lixeira")
+        return { url in
+            let place = URL(fileURLWithPath: folder + "/" + url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: place)
+            return place
+        }
+    }
+
+    var trashed: [String] { (try? FileManager.default.contentsOfDirectory(atPath: path("lixeira")).sorted()) ?? [] }
+
+    func remover(
+        protected: [String] = [], disk: ArchiveVolume? = nil, history: HistoryStore? = nil,
+        trash: Remover.Trash? = nil, hooks: ArchiveRemover.Hooks = .init()
+    ) -> ArchiveRemover {
+        let disk = disk ?? self.disk
+        return ArchiveRemover(
+            config: files.config(protected: protected), history: history ?? files.history, trash: trash ?? throwAway,
             home: files.home, volume: { _ in disk }, hooks: hooks)
     }
 
@@ -80,7 +102,7 @@ private struct ArchiveSandbox {
     func history() throws -> [HistoryEntry.Outcome] { try files.history.entries().map(\.outcome) }
 }
 
-private func message(_ body: () throws -> Void) -> String? {
+func message(_ body: () throws -> Void) -> String? {
     do {
         try body()
         return nil

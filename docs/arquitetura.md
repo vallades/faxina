@@ -32,7 +32,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Store/` | configuração, planos e histórico | pronto |
 | `Monitor/` | memória, CPU, energia, bateria e rede de agora | pronto |
 | `Act/` | apagar, Lixeira, clonar | apagar e Lixeira prontos |
-| `Archive/` | copiar para um HD externo e conferir | motor pronto, sem tela |
+| `Archive/` | copiar para um HD externo, conferir e só então tirar o original | pronto |
 
 ## O app
 
@@ -211,7 +211,7 @@ Se aparecer alguém novo para consultar desde o aviso, como um app recém-instal
 
 ## Arquivar em HD externo
 
-`Archiver` copia um arquivo ou uma pasta para um disco externo e confere o que foi gravado. Não tem como remover o original: isso é outro passo, com outra confirmação.
+`Archiver` copia um arquivo ou uma pasta para um disco externo e confere o que foi gravado. Não tem como remover o original: isso é do `ArchiveRemover`, com outra confirmação.
 
 1. **Checar** (`ArchiveCheck`, só lê). Recusa a pasta pessoal e as pastas padrão inteiras, `~/Library`, apps, bibliotecas de apps (Fotos, Música), itens ocultos, o que é protegido e o que está em uso. Bibliotecas de apps e pastas protegidas também são recusadas quando estão dentro do que foi escolhido. No destino, recusa o disco do Mac, imagem de disco, rede, só leitura, falta de espaço e formatos em que a cópia não foi testada.
 2. **Copiar** (`ArchiveCopier`) para `<nome>.copiando`, uma pasta criada só para isso. Cada arquivo é aberto sem seguir links, e o SHA-256 é calculado enquanto ele é lido. Links são copiados como links.
@@ -222,6 +222,14 @@ Se aparecer alguém novo para consultar desde o aviso, como um app recém-instal
 Se qualquer passo falhar, o que foi copiado continua no HD em `<nome>.copiando`. A Faxina não apaga nada lá.
 
 O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas e SHA-256. Não cita o Mac, o usuário nem para onde os links apontam, só o SHA-256 desse destino.
+
+`ArchiveRemover` leva o original para a Lixeira, e não confia em nada do momento da cópia:
+
+1. O disco tem de ser o mesmo, e o manifesto, o que foi gravado com a cópia.
+2. O HD é lido de novo, inteiro, e comparado com o manifesto.
+3. O original é comparado com o manifesto: nada a mais, nada a menos, nada diferente.
+4. Se algo estiver protegido, em uso, ou mudar durante a leitura, o original fica. O mesmo vale para uma cópia incompleta e para o histórico que não pôde ser gravado.
+5. A mudança para a Lixeira passa pelo mesmo `Remover` do resto do app.
 
 O que cada formato não guarda:
 
