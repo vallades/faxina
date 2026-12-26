@@ -116,8 +116,8 @@ struct Sidebar: View {
                 if entry.section == nil {
                     Text("em breve").font(.system(size: 9, weight: .semibold)).opacity(0.8)
                 }
-                if entry.section == .alerts, !state.alerts.visible.isEmpty {
-                    let count = state.alerts.visible.count
+                if entry.section == .alerts, state.waitingCount > 0 {
+                    let count = state.waitingCount
                     Text("\(count)")
                         .font(.system(size: 11, weight: .bold))
                         .monospacedDigit()

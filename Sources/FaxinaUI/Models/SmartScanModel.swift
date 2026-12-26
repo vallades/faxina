@@ -33,6 +33,8 @@ public final class SmartScanModel {
         case failed(String)
         /// The screen has the copies of a single file, with something chosen.
         case inUse
+        /// The scheduled scan does not look at it.
+        case leftOut
         case notChecked
     }
 
@@ -41,6 +43,10 @@ public final class SmartScanModel {
 
     /// Something is being removed: what is measured meanwhile would be wrong.
     var isBlocked: () -> Bool = { false }
+    var onStart: () -> Void = {}
+    var onFinish: (_ isScheduled: Bool) -> Void = { _ in }
+    /// Nobody asked for the last one: it was the time for it.
+    private(set) var isScheduled = false
 
     /// What `total` leaves out.
     enum Coverage: Equatable {
@@ -84,22 +90,30 @@ public final class SmartScanModel {
 
     // MARK: - Look
 
-    public func scan() async {
+    /// To compare files is to read them whole: too much for nobody asking.
+    var steps: [Step] { isScheduled ? Step.allCases.filter { $0 != .duplicates } : Step.allCases }
+
+    public func scan() async { await scan(isScheduled: false) }
+
+    func scan(isScheduled: Bool) async {
         guard !isScanning else { return }
         guard !isBlocked() else {
             errorMessage = FileMoveModel.blockedMessage
             return
         }
         reset()
+        self.isScheduled = isScheduled
+        onStart()
         let run = generation
         startedAt = Date()
-        for step in Step.allCases {
+        for step in steps {
             phase = .scanning(step)
             let failure = await look(step)
             guard run == generation else { return }
             failures[step] = failure
         }
         phase = .results(Date())
+        onFinish(isScheduled)
     }
 
     /// What went wrong, if anything. A screen that someone is using is left alone, with
@@ -254,6 +268,7 @@ public final class SmartScanModel {
 
     private func missing(_ step: Step) -> Status {
         if withoutFolder.contains(step) { return .noFolder }
+        if case .results = phase, !steps.contains(step) { return .leftOut }
         return failures[step].map(Status.failed) ?? .notChecked
     }
 
@@ -295,7 +310,7 @@ public final class SmartScanModel {
             case .found(_, _, false): .complete
             case .cleaned: .afterCleaning
             case .searching: .searching
-            case .found, .outdated, .noFolder, .failed, .inUse, .notChecked: .partial
+            case .found, .outdated, .noFolder, .failed, .inUse, .leftOut, .notChecked: .partial
             }
         }
         return [.searching, .partial, .afterCleaning].first(where: parts.contains) ?? .complete

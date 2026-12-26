@@ -131,8 +131,8 @@ public struct MenuPanel: View {
                 if tab == .overview { scan }
             }
             HStack {
-                if !state.alerts.visible.isEmpty {
-                    let count = state.alerts.visible.count
+                if state.waitingCount > 0 {
+                    let count = state.waitingCount
                     Button { show(.alerts) } label: {
                         Label(count == 1 ? "Ver 1 alerta" : "Ver \(count) alertas", systemImage: "bell.fill")
                             .fontWeight(.semibold).foregroundStyle(Theme.amber)

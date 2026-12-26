@@ -30,6 +30,10 @@ public struct AppEnvironment: Sendable {
     public var alertStore: AlertStore
     public var noticePreference: NoticePreference
     public var notifier: Notifier
+    public var schedulePreference: SchedulePreference
+    public var loginItem: LoginItem
+    /// Someone is using Faxina itself: not the time to change what is on its screens.
+    public var isInUse: @MainActor @Sendable () -> Bool
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -57,6 +61,14 @@ public struct AppEnvironment: Sendable {
         alertPreference: AlertPreference = .live,
         noticePreference: NoticePreference = .live,
         notifier: Notifier = .live,
+        schedulePreference: SchedulePreference = .live,
+        loginItem: LoginItem = .live,
+        isInUse: @escaping @MainActor @Sendable () -> Bool = {
+            // Any event: a window left in front of nobody is not in use.
+            let any = CGEventType(rawValue: ~0) ?? .null
+            return NSApp?.isActive == true
+                && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < 300
+        },
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -77,6 +89,9 @@ public struct AppEnvironment: Sendable {
         self.alertPreference = alertPreference
         self.noticePreference = noticePreference
         self.notifier = notifier
+        self.schedulePreference = schedulePreference
+        self.loginItem = loginItem
+        self.isInUse = isInUse
         // These follow the home folder, so that a test never writes in the real one.
         monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
         alertStore = AlertStore(fileURL: home.appendingPathComponent(".faxina/alerts.json"))

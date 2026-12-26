@@ -31,7 +31,7 @@ struct CleanupStartView: View {
                 Text("Pastas para analisar").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button(roots.isEmpty ? "Escolher nos Ajustes" : "Mudar nos Ajustes") {
-                    state.section = .settings
+                    state.openSettings(.folders)
                 }
                 .buttonStyle(CapsuleButtonStyle())
             }

@@ -104,6 +104,7 @@ struct Sandbox: Sendable {
             monitor: .none, menuBar: MenuBarPreference(load: { true }, save: { _ in }),
             alertPreference: AlertPreference(load: { AlertLimits() }, save: { _ in }),
             noticePreference: NoticePreference(load: { NoticeSettings() }, save: { _ in }), notifier: .none,
+            schedulePreference: SchedulePreference(load: { .init() }, save: { _ in }), loginItem: .none, isInUse: { false },
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }
@@ -290,4 +291,9 @@ struct Sandbox: Sendable {
         #expect(model.settings?.protectedPaths == ["/keep"])
         #expect(model.errorMessage != nil)
     }
+}
+
+extension LoginItem {
+    /// No test touches the login items of this Mac.
+    static let none = LoginItem(status: { .off }, set: { _ in }, openSettings: {})
 }

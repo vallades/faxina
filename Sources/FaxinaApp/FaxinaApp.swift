@@ -62,9 +62,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Also when started straight from the build folder, without a bundle.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        if state.menuBar.isOn, Self.wasOpenedAtLogin {
+            // Only the icon. SwiftUI has already made the window.
+            NSApp.setActivationPolicy(.accessory)
+            for window in NSApp.windows where window.canBecomeMain { window.close() }
+        } else {
+            // Also when started straight from the build folder, without a bundle.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate()
+        }
         state.start()
         // Before the end of this method, or a click that opened the app would be lost.
         if Notifier.isAvailable { UNUserNotificationCenter.current().delegate = self }
@@ -80,6 +86,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(
             self, selector: #selector(windowDidBecomeMain), name: NSWindow.didBecomeMainNotification, object: nil)
         center.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: nil)
+    }
+
+    /// What macOS says to an app it opens as a login item.
+    private static var wasOpenedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else {
+            return false
+        }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    /// Opened again from the Finder or the Dock, with only the icon left.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !Self.hasWindow() else { return true }
+        state.openWindow()
+        return false
     }
 
     /// With the icon in the menu bar, the app goes on there. Closing the window during a

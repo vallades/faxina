@@ -20,6 +20,10 @@ public final class NoticesModel {
     }
 
     @ObservationIgnored var now: () -> Date = { Date() }
+    /// When the scheduled scan that nobody saw finished, if it found something.
+    @ObservationIgnored var finishedScan: () -> Date? = { nil }
+    /// The last one told. The result does not outlive the app either.
+    private var toldScan: Date?
 
     private let notifier: Notifier
     private let preference: NoticePreference
@@ -79,27 +83,38 @@ public final class NoticesModel {
     func tell() async {
         guard settings.isOn, !isTelling, !quiet.contains(now()) else { return }
         let kinds = alerts.untold(now: now())
-        guard !kinds.isEmpty else { return }
+        let scan = finishedScan()
+        let hasScan = scan != nil && scan != toldScan
+        guard !kinds.isEmpty || hasScan else { return }
         isTelling = true
         defer { isTelling = false }
         await readStatus()
         guard status == .allowed else { return }
+        let notice = NoticeText.notice(kinds, hasScan: hasScan)
         do {
-            try await notifier.send(NoticeText.notice(kinds))
+            try await notifier.send(notice)
             alerts.markTold(kinds, now: now())
-            // Dismissed, or over, while it was on its way.
+            if hasScan { toldScan = scan }
+            // Dismissed, seen or over while it was on its way.
             let left = alerts.visible
-            if kinds.allSatisfy({ !left.contains($0) }) { notifier.withdraw([NoticeText.notice(kinds).id]) }
+            if kinds.allSatisfy({ !left.contains($0) }), !hasScan || finishedScan() == nil {
+                notifier.withdraw([notice.id])
+            }
         } catch {
             // It stays for the next round.
         }
     }
 
+    /// Someone saw the result of the scheduled scan.
+    func withdrawScan() { notifier.withdraw([Self.scan]) }
+
     nonisolated static let together = "alertas"
+    nonisolated static let scan = "agenda"
 
     /// Where a click on a notification leads.
     nonisolated static func screen(for id: String) -> Screen {
-        AlertKind(rawValue: id)?.screen ?? (id == NoticeText.test.id ? .settings : .alerts)
+        if let kind = AlertKind(rawValue: id) { return kind.screen }
+        return id == scan ? .smartScan : id == NoticeText.test.id ? .settings : .alerts
     }
 }
 
@@ -109,10 +124,15 @@ enum NoticeText {
     static let failure =
         "O macOS não aceitou mostrar avisos desta cópia da Faxina. Os alertas continuam na tela Alertas e no painel da barra."
 
-    static func notice(_ kinds: [AlertKind]) -> Notice {
-        guard let kind = kinds.first, kinds.count == 1 else {
+    static func notice(_ kinds: [AlertKind], hasScan: Bool = false) -> Notice {
+        if kinds.isEmpty {
             return Notice(
-                id: NoticesModel.together, title: "\(kinds.count) alertas esperam por você",
+                id: NoticesModel.scan, title: "A verificação agendada terminou",
+                body: "Há o que limpar. Nada foi apagado: só você decide.")
+        }
+        guard let kind = kinds.first, kinds.count == 1, !hasScan else {
+            return Notice(
+                id: NoticesModel.together, title: "\(kinds.count + (hasScan ? 1 : 0)) alertas esperam por você",
                 body: "Abra a Faxina para ver o que fazer.")
         }
         return Notice(id: kind.rawValue, title: AlertText.title(kind), body: body(kind))
