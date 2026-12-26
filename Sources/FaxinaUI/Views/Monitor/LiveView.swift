@@ -12,7 +12,7 @@ struct LiveView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 ScreenHeader(title: "Seu Mac, ao vivo")
-                Text("Atualiza a cada 2 segundos").font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
+                Text("Memória e CPU a cada 2 segundos").font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
                     .fixedSize()
             }
             if let message = model.errorMessage {
@@ -196,8 +196,11 @@ private struct AppUseTable: View {
         HStack(spacing: 12) {
             app.frame(maxWidth: .infinity, alignment: .leading)
             Text(memory).fontWeight(.semibold).frame(width: 74, alignment: .trailing)
-            Text(cpu).frame(width: 60, alignment: .trailing)
-            if model.hasEnergy { Text(energy).frame(width: 60, alignment: .trailing) }
+                .accessibilityLabel("Memória, \(memory)")
+            Text(cpu).frame(width: 60, alignment: .trailing).accessibilityLabel("CPU, \(cpu)")
+            if model.hasEnergy {
+                Text(energy).frame(width: 60, alignment: .trailing).accessibilityLabel("Energia, \(energy)")
+            }
             // Holds its place in the rows without a button.
             Color.clear.frame(width: 70, height: 1).overlay(alignment: .trailing) { action.fixedSize() }
         }

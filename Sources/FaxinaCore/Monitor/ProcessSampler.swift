@@ -57,24 +57,26 @@ public enum ProcessSampler {
     /// `nil` when the process ended or is not the person's.
     public static func startTime(of pid: Int32) -> UInt64? { usage(pid)?.ri_proc_start_abstime }
 
-    /// Adds the processes of each app. `openApps` are the paths of the apps with windows: one
-    /// that lives inside another, as the Simulator inside Xcode, counts on its own when open.
-    public static func apps(in reading: ProcessReading, since earlier: ProcessReading?, openApps: Set<String>)
+    /// Adds the processes of each app. `openApps` are the paths of the apps with windows, by
+    /// process: one that lives inside another, as the Simulator inside Xcode, counts on its
+    /// own when open, and one that was updated while open keeps the path it was opened from.
+    public static func apps(in reading: ProcessReading, since earlier: ProcessReading?, openApps: [Int32: String])
         -> [AppUse]
     {
+        let openPaths = Set(openApps.values)
         let before = Dictionary(
             (earlier?.processes ?? []).map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         let elapsed = earlier.map { reading.time > $0.time ? reading.time - $0.time : 0 } ?? 0
         var found: [String: AppUse] = [:]
         var spent: [String: UInt64] = [:]
         for process in reading.processes {
-            let appPath = app(of: process.path, openApps: openApps)
+            let appPath = openApps[process.pid] ?? app(of: process.path, openApps: openPaths)
             let name = (appPath ?? process.path).split(separator: "/").last.map(String.init) ?? process.path
             let id = appPath ?? name
             var app =
                 found[id]
                 ?? AppUse(
-                    id: id, name: appPath == nil ? name : String(name.dropLast(4)), appPath: appPath, memory: 0,
+                    id: id, name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, appPath: appPath, memory: 0,
                     cpu: elapsed > 0 ? 0 : nil)
             app.memory += process.memory
             if elapsed > 0, let earlier {
@@ -142,7 +144,9 @@ public enum ProcessSampler {
     private static func use(_ pid: Int32) -> ProcessUse? {
         guard let usage = usage(pid) else { return nil }
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let length = proc_pidpath(pid, &path, UInt32(path.count))
+        var length = proc_pidpath(pid, &path, UInt32(path.count))
+        // The file is gone, as after an update: the process goes on, and has a short name.
+        if length <= 0 { length = proc_name(pid, &path, UInt32(path.count)) }
         guard length > 0 else { return nil }
         return ProcessUse(
             pid: pid, startedAt: usage.ri_proc_start_abstime,

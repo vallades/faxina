@@ -21,17 +21,21 @@ enum MonitorText {
 
     /// Something that spends a little does not spend nothing.
     static func share(_ share: Double) -> String {
-        share > 0 && share < 0.005 ? "< 1%" : DisplayText.percent(share)
+        share > 0 && share < 0.01 ? "< 1%" : DisplayText.percent(share)
     }
 
     static func scope(energy: Bool) -> String {
         "CPU: 100% é um núcleo inteiro. "
             + (energy ? "Energia: parte do que estes processos gastam agora, e não o índice do Monitor de Atividade. " : "")
-            + "Os processos do macOS e de outros usuários entram só nos totais."
+            + "Os processos de outros usuários, e os que o macOS roda fora da sua conta, entram só nos totais."
     }
 
     static func question(_ name: String) -> String { "Encerrar \(name)?" }
-    static let consequence =
+    static func consequence(_ request: MonitorModel.Request) -> String {
+        (request.targets.count > 1 ? "Há \(request.targets.count) cópias abertas, e todas recebem o pedido. " : "") + consequence
+    }
+
+    private static let consequence =
         "O app recebe um pedido para fechar, como Command-Q. Se houver algo para salvar, ele pode perguntar antes. "
         + "A Faxina não força."
 }
@@ -115,8 +119,8 @@ extension View {
         ) { request in
             Button("Encerrar", role: .destructive) { Task { await model.quit(request) } }
             Button("Cancelar", role: .cancel) {}
-        } message: { _ in
-            Text(MonitorText.consequence)
+        } message: { request in
+            Text(MonitorText.consequence(request))
         }
     }
 }

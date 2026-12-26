@@ -20,7 +20,8 @@ public enum DisplayText {
         var value = Double(max(bytes, 0)) / 1024
         var unit = 0
         let units = ["kB", "MB", "GB", "TB"]
-        while value >= 1023.95 && unit < units.count - 1 {
+        // Where the text below would round up to 1024.
+        while value >= (unit < 2 ? 1023.5 : 1023.95) && unit < units.count - 1 {
             value /= 1024
             unit += 1
         }

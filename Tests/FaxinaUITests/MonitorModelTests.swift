@@ -94,10 +94,12 @@ extension MonitorSource {
         try await Task.sleep(for: .milliseconds(100))
         let last = mac.shared.reads
         try await Task.sleep(for: .milliseconds(200))
-        #expect(mac.shared.reads == last)
-        // And again for whoever looks next, without the line of before.
+        // One may have been waiting for a thread when the watching ended.
+        #expect(mac.shared.reads <= last + 1)
+        // And again for whoever looks next: what was there stays until there is something newer.
         let again = Task { await model.watch() }
         try await until { mac.shared.reads > last + 1 }
+        #expect(model.hasRead && model.cpu != nil)
         again.cancel()
         await again.value
     }
@@ -142,6 +144,34 @@ extension MonitorSource {
         #expect(model.errorMessage?.contains("Atlas continua aberto") == true)
         #expect(model.apps.count == 1)
         #expect(model.closing.isEmpty)
+        // It closed by itself later, after the person answered it.
+        mac.open = []
+        await model.read()
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func asksEveryCopyOfAnAppAndSaysSo() async throws {
+        let mac = FakeMac()
+        mac.add("Atlas", pid: 10, memory: 5)
+        mac.add("Atlas", pid: 11, memory: 5)
+        let model = try mac.model()
+        await model.read()
+        let app = try #require(model.apps.first)
+        let request = try #require(model.request(app))
+        #expect(model.apps.count == 1)
+        #expect(MonitorText.consequence(request).hasPrefix("Há 2 cópias abertas"))
+        await model.quit(request)
+        #expect(Set(mac.asked.map(\.pid)) == [10, 11])
+    }
+
+    /// The first of the two readings that processor and energy need says nothing about them.
+    @Test func saysThatItDoesNotKnowOnlyAfterTwoReadings() async throws {
+        let mac = FakeMac()
+        let model = try mac.model()
+        await model.read()
+        #expect(!model.hasRead && model.cpu == nil)
+        await model.read()
+        #expect(model.hasRead && model.cpu != nil)
     }
 
     /// Between the question and the answer the app closed, and another took its number.

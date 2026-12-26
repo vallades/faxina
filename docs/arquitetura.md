@@ -155,9 +155,9 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 
 `SystemSampler` e `ProcessSampler` só leem, e o que leem fica na memória: nada é gravado nem enviado. A única ação é pedir a um app para fechar.
 
-- **Só lê enquanto alguém olha.** Com a janela fechada, minimizada ou coberta, o `MonitorModel` para. À vista, lê a cada 2 segundos.
+- **Só lê enquanto alguém olha.** Com a janela fechada, minimizada ou coberta, o `MonitorModel` para. À vista, lê a cada 2 segundos; o espaço livre, uma vez por minuto.
 - **Memória usada** é a dos apps, mais a reservada pelo sistema, mais a comprimida, como no Monitor de Atividade. A pressão é a que o macOS informa. Memória usa unidades de 1024 (16 GB), e disco, de 1000.
-- **Por processo**, `proc_pid_rusage` só responde sobre os da própria pessoa. Os do sistema e os de outros usuários entram só nos totais, e a tela diz isso.
+- **Por processo**, `proc_pid_rusage` só responde sobre os da própria pessoa. Os de outros usuários, e os que o macOS roda fora da conta dela, entram só nos totais, e a tela diz isso.
 - **Um app soma os processos que estão dentro dele.** Um app aberto que mora dentro de outro conta à parte. Programas sem app são somados pelo nome.
 - **CPU e energia são a diferença entre duas leituras.** Um número de processo reaproveitado é reconhecido pela hora de início, e um processo antigo que só apareceu agora não conta o que fez antes.
 - **Energia** é a parte de cada app no que esses processos gastaram. Não é o índice do Monitor de Atividade, cuja fórmula não é pública. A coluna some onde o Mac não informa.

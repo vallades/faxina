@@ -18,6 +18,7 @@ public final class MonitorModel {
     /// The last ones, oldest first.
     private(set) var cpuHistory: [Double] = []
     private(set) var apps: [AppUse] = []
+    /// Twice, so that whatever is still missing is what macOS does not say.
     private(set) var hasRead = false
     /// Apps asked to close that are still open.
     private(set) var closing: Set<AppUse.ID> = []
@@ -37,6 +38,9 @@ public final class MonitorModel {
     private var loop: Task<Void, Never>?
     private var earlier: ProcessReading?
     private var earlierTicks: CPUTicks?
+    /// Asked to close, and still open when the message said so.
+    private var stuck: Request?
+    private var removals = 0
 
     init(environment: AppEnvironment) {
         source = environment.monitor
@@ -69,8 +73,12 @@ public final class MonitorModel {
     func read() async {
         let source = source
         let open = source.openApps()
-        let paths = Set(open.map(\.path))
-        let (since, sinceTicks) = (earlier, earlierTicks)
+        let paths = Dictionary(open.map { ($0.pid, $0.path) }, uniquingKeysWith: { first, _ in first })
+        let (since, sinceTicks, removals) = (earlier, earlierTicks, removals)
+        if let stuck, Self.targets(of: stuck, in: open).isEmpty {
+            self.stuck = nil
+            errorMessage = nil
+        }
         let found = await Task.detached {
             let processes = source.processes()
             let ticks = source.cpu()
@@ -82,11 +90,15 @@ public final class MonitorModel {
         earlier = found.0
         earlierTicks = found.1
         memory = found.2
+        // An app closed meanwhile would come back to the list.
+        guard removals == self.removals else { return }
+        // Back on screen, what was there is better than rows without processor and energy.
+        guard since != nil || !hasRead else { return }
         apps = found.3
         openApps = Dictionary(grouping: open, by: \.path)
         cpu = sinceTicks.flatMap { found.1?.use(since: $0) }
         if let cpu { cpuHistory = (cpuHistory + [cpu]).suffix(Self.historyLimit) }
-        hasRead = true
+        if since != nil { hasRead = true }
     }
 
     /// The Mac says how much energy each process spends. Not all of them do.
@@ -138,6 +150,7 @@ public final class MonitorModel {
         guard closing.insert(request.id).inserted else { return }
         defer { closing.remove(request.id) }
         errorMessage = nil
+        stuck = nil
         // Another app may have taken the number of one that closed meanwhile.
         for app in stillOpen(request) { source.quit(app) }
         let limit = ContinuousClock.now + patience
@@ -145,16 +158,21 @@ public final class MonitorModel {
             try? await Task.sleep(for: .milliseconds(200))
         }
         guard stillOpen(request).isEmpty else {
+            stuck = request
             errorMessage = "\(request.name) continua aberto. Veja se ele está perguntando se você quer salvar algo."
             return
         }
+        removals += 1
         openApps[request.id] = nil
         apps.removeAll { $0.id == request.id }
     }
 
     private func stillOpen(_ request: Request) -> [OpenApp] {
-        let open = source.openApps()
-        return request.targets.filter { target in
+        Self.targets(of: request, in: source.openApps())
+    }
+
+    private static func targets(of request: Request, in open: [OpenApp]) -> [OpenApp] {
+        request.targets.filter { target in
             open.contains { $0.pid == target.pid && $0.startedAt == target.startedAt && $0.path == target.path }
         }
     }

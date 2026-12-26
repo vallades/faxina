@@ -44,6 +44,8 @@ import Testing
         #expect(DisplayText.memory(10_522_669_875) == "9,8 GB")
         #expect(DisplayText.memory(300 << 20) == "300 MB")
         #expect(DisplayText.memory(0) == "0 kB")
+        #expect(DisplayText.memory(Int64(1023.6 * 1_048_576)) == "1 GB")
+        #expect(DisplayText.memory(Int64(1023.7 * 1024)) == "1 MB")
         #expect(DisplayText.percent(0.4662, decimals: 1) == "46,6%")
         #expect(DisplayText.percent(0.454) == "45%")
     }
@@ -56,7 +58,7 @@ import Testing
         ProcessUse(pid: pid, startedAt: startedAt, path: path, memory: memory, cpuTime: cpu, energy: energy)
     }
 
-    private func apps(_ now: [ProcessUse], since before: [ProcessUse]? = nil, open: Set<String> = []) -> [String: AppUse] {
+    private func apps(_ now: [ProcessUse], since before: [ProcessUse]? = nil, open: [Int32: String] = [:]) -> [String: AppUse] {
         let found = ProcessSampler.apps(
             in: ProcessReading(time: 2000, processes: now),
             since: before.map { ProcessReading(time: 1000, processes: $0) }, openApps: open)
@@ -80,8 +82,18 @@ import Testing
 
     @Test func anOpenAppInsideAnotherCountsOnItsOwn() {
         let inner = "/Applications/Atlas.app/Contents/Frameworks/Ajuda.app"
-        let found = apps([process(1, main), process(2, helper)], open: [inner])
+        let found = apps([process(1, main), process(2, helper)], open: [2: inner])
         #expect(Set(found.keys) == ["/Applications/Atlas.app", inner])
+    }
+
+    /// Its files were moved aside or deleted: only macOS still knows where it was opened from.
+    @Test func anAppUpdatedWhileOpenKeepsItsPlace() throws {
+        for path in ["/private/tmp/velho/Atlas.app/Contents/MacOS/Atlas", "Atlas"] {
+            let app = try #require(apps([process(1, path)], open: [1: "/Applications/Atlas.app"]).values.first)
+            #expect(app.id == "/Applications/Atlas.app")
+            #expect(app.name == "Atlas")
+        }
+        #expect(apps([process(1, "Atlas")])["Atlas"]?.appPath == nil)
     }
 
     @Test func programsWithoutAnAppGoByTheirName() throws {
