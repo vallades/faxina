@@ -44,8 +44,9 @@ public struct LoginItem: Sendable {
 public final class LoginItemModel {
     private(set) var status = LoginItem.Status.off
     private(set) var isChanging = false
-    /// macOS did not do it. The person can still do it by hand.
-    private(set) var hasFailed = false
+    /// What was asked for and macOS did not do. The person can still do it by hand.
+    private var wanted: Bool?
+    var hasFailed: Bool { wanted != nil && !isChanging }
 
     private let item: LoginItem
 
@@ -57,17 +58,18 @@ public final class LoginItemModel {
         let read = item.status
         let found = await waiting(for: read)
         if found != status { status = found }
-        if found == .on { hasFailed = false }
+        if let wanted, wanted == (found != .off) { self.wanted = nil }
     }
 
     func setOn(_ isOn: Bool) async {
         guard !isChanging else { return }
         isChanging = true
         defer { isChanging = false }
+        wanted = isOn
         let set = item.set
-        let isDone = await waiting { (try? set(isOn)) != nil }
+        // What counts is what macOS says afterwards.
+        _ = await waiting { try? set(isOn) }
         await read()
-        hasFailed = isOn ? status == .off : !isDone && status != .off
     }
 
     func openSettings() { item.openSettings() }

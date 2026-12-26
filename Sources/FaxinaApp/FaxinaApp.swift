@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate()
         }
         state.start()
+        Presence.shared.start()
         // Before the end of this method, or a click that opened the app would be lost.
         if Notifier.isAvailable { UNUserNotificationCenter.current().delegate = self }
         // Without the icon, only the Dock is left to come back from. With no window either,

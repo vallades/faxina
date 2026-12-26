@@ -144,9 +144,11 @@ private struct GeneralSettings: View {
         VStack(alignment: .leading, spacing: 12) {
             SettingSwitch(
                 title: "Abrir com o Mac",
-                detail: state.menuBar.isOn || login.status != .off
+                detail: state.menuBar.isOn
                     ? "A Faxina abre só na barra de menus, sem janela, para os alertas e a agenda funcionarem."
-                    : "Precisa do ícone na barra de menus.",
+                    : login.status == .off
+                        ? "Precisa do ícone na barra de menus."
+                        : "Sem o ícone na barra de menus, a Faxina abre com a janela.",
                 isOn: Binding(get: { login.status != .off }, set: { isOn in Task { await login.setOn(isOn) } })
             )
             .disabled(login.isChanging || (!state.menuBar.isOn && login.status == .off))
@@ -187,12 +189,14 @@ private struct ScheduleSettings: View {
                     + "nas telas fica como está.",
                 isOn: Binding(get: { model.schedule.isOn }, set: { model.setOn($0) })
             )
-            .disabled(!model.canTurnOn && !model.schedule.isOn)
-            if !model.canTurnOn {
+            .disabled(!model.canRun && !model.schedule.isOn)
+            if !model.canRun {
                 HStack(spacing: 12) {
                     Text(
-                        "Antes, faça uma verificação inteligente até o fim. O macOS pode pedir permissão para algumas "
-                            + "pastas, e é melhor responder com você por perto.")
+                        model.schedule.isOn
+                            ? ScheduleText.need
+                            : "Antes, faça uma verificação inteligente até o fim, sem falhas. O macOS pode pedir "
+                                + "permissão para algumas pastas, e é melhor responder com você por perto.")
                         .font(.system(size: 12))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,8 +213,8 @@ private struct ScheduleSettings: View {
         .card(padding: 18)
         SettingNote(
             "Funciona com a Faxina aberta, nem que seja só na barra de menus. Se o Mac estiver dormindo na hora, "
-                + "a verificação é feita uma vez quando ele voltar. Duplicados ficam de fora, porque comparar arquivos "
-                + "exige ler tudo. O resultado fica na Verificação inteligente até você sair da Faxina.")
+                + "a verificação é feita uma vez quando ele voltar. Duplicados e Lixeiras de outros discos "
+                + "ficam de fora. O resultado fica na Verificação inteligente até você sair da Faxina.")
     }
 
     @ViewBuilder private var choices: some View {
@@ -236,15 +240,19 @@ private struct ScheduleSettings: View {
         }
         .labelsHidden()
         .fixedSize(horizontal: false, vertical: true)
-        Toggle(isOn: Bindable(model).schedule.onlyPluggedIn) {
+        Toggle(isOn: Binding(get: { schedule.onlyPluggedIn }, set: { only in model.change { $0.onlyPluggedIn = only } })) {
             Text("Só com o Mac na tomada").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
-        if let next = schedule.next(after: Date()) { SettingNote("Próxima: \(ScheduleText.next(next)).") }
+        if model.canRun, let next = schedule.next(after: Date()) { SettingNote("Próxima: \(ScheduleText.next(next)).") }
     }
 }
 
 enum ScheduleText {
+    static let need =
+        "As pastas escolhidas ou a cópia da Faxina mudaram, e o macOS pode pedir permissões de novo. "
+        + "Faça uma verificação inteligente até o fim, sem falhas, para a agenda continuar."
+
     static let days = [
         "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado",
     ]

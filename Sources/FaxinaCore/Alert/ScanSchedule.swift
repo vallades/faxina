@@ -17,8 +17,11 @@ public struct ScanSchedule: Codable, Sendable, Equatable {
     /// Whether a planned moment has passed since the last time. However many were missed
     /// with the Mac asleep, they are owed only once.
     public func isDue(_ now: Date, calendar: Calendar = .current) -> Bool {
-        guard isOn, let since, let planned = moment(from: now, .backward, calendar) else { return false }
-        return planned > since
+        guard isOn, let since, let planned = moment(from: now, .backward, calendar), planned > since else { return false }
+        // The hour that comes twice, when the clocks go back.
+        let parts = calendar.dateComponents([.hour, .minute], from: since)
+        let sinceTime = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return !(calendar.isDate(since, inSameDayAs: planned) && sinceTime >= time)
     }
 
     public func next(after now: Date, calendar: Calendar = .current) -> Date? {

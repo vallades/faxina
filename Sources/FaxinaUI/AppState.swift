@@ -69,6 +69,7 @@ public final class AppState {
             disk.reset()
             smart.reset()
             schedule.markSeen()
+            schedule.readCoverage()
         }
         settings.isLocked = { [weak self] in self?.isActing == true }
         // Only one screen removes at a time. None is acting when it asks.
@@ -95,13 +96,9 @@ public final class AppState {
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }
-        schedule.isBlocked = { [weak self] in self.map { $0.isActing || $0.showingOnboarding } ?? true }
+        schedule.isBlocked = { [weak self] in self?.isActing ?? true }
         schedule.onSeen = { [weak self] in self?.notices.withdrawOld() }
-        notices.finishedScan = { [weak self] in
-            // With nothing to clean, there is nothing to interrupt anyone for.
-            guard let self, smart.total > 0 else { return nil }
-            return schedule.unseen
-        }
+        notices.finishedScan = { [weak self] in self?.finishedScan }
         alerts.isBlocked = { [weak self] in self?.isActing == true }
         trash.onMeasured = { [weak self] in self?.alerts.note(trash: $0, measuredAt: $1) }
         rounds.work = { [weak self] in await self?.goAround() }
@@ -140,8 +137,14 @@ extension AppState {
         section = .settings
     }
 
-    /// The alerts, and the scheduled scan nobody saw yet.
-    var waitingCount: Int { alerts.visible.count + (schedule.unseen == nil ? 0 : 1) }
+    /// A scheduled scan that nobody saw yet and that found something to clean: with
+    /// nothing, there is nothing to interrupt anyone for.
+    var finishedScan: Date? { smart.total > 0 ? schedule.unseen : nil }
+
+    /// The alerts, and what the schedule has to say.
+    var waitingCount: Int {
+        alerts.visible.count + (finishedScan == nil ? 0 : 1) + (schedule.needsScan ? 1 : 0)
+    }
 
     func checkAlerts() async {
         await alerts.check(space: disk.space, capacity: battery.health?.capacity ?? battery.days.last?.capacity)

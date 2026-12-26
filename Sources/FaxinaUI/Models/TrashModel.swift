@@ -25,7 +25,10 @@ public final class TrashModel {
         self.environment = environment
     }
 
-    public func scan() async {
+    public func scan() async { await scan(withDisks: true) }
+
+    /// Without the other disks, none is woken up and macOS has nothing to ask about them.
+    func scan(withDisks: Bool) async {
         stop?()
         generation += 1
         let run = generation
@@ -38,7 +41,7 @@ public final class TrashModel {
             let environment = environment
             // Asking for the disks may wait for one that does not answer.
             let task = Task.detached {
-                try TrashScanner(config: config, home: environment.home, volumes: environment.volumes()).scan()
+                try TrashScanner(config: config, home: environment.home, volumes: withDisks ? environment.volumes() : []).scan()
             }
             stop = { task.cancel() }
             let found = try await task.value

@@ -42,7 +42,7 @@ public final class DiskModel {
     }
 
     /// For when nobody is looking: this question is most of what Faxina costs by then, and
-    /// a disk does not fill in a minute. The screens ask for themselves.
+    /// a disk does not fill in a minute. The window and the panel ask for themselves.
     func refreshSpace(now: Date = Date()) async {
         if space != nil, let spaceReadAt, (0..<Self.spaceInterval).contains(now.timeIntervalSince(spaceReadAt)) { return }
         await readSpace()

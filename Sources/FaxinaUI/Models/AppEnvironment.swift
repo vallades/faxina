@@ -32,8 +32,10 @@ public struct AppEnvironment: Sendable {
     public var notifier: Notifier
     public var schedulePreference: SchedulePreference
     public var loginItem: LoginItem
-    /// Someone is using Faxina itself: not the time to change what is on its screens.
+    /// Someone is using Faxina itself, or was until some minutes ago.
     public var isInUse: @MainActor @Sendable () -> Bool
+    /// Changes when macOS forgets the permissions this app had.
+    public var identity: @Sendable () -> String
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -63,12 +65,8 @@ public struct AppEnvironment: Sendable {
         notifier: Notifier = .live,
         schedulePreference: SchedulePreference = .live,
         loginItem: LoginItem = .live,
-        isInUse: @escaping @MainActor @Sendable () -> Bool = {
-            // Any event: a window left in front of nobody is not in use.
-            let any = CGEventType(rawValue: ~0) ?? .null
-            return NSApp?.isActive == true
-                && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < 300
-        },
+        isInUse: @escaping @MainActor @Sendable () -> Bool = { Presence.shared.isInUse },
+        identity: @escaping @Sendable () -> String = { AppIdentity.current },
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -92,6 +90,7 @@ public struct AppEnvironment: Sendable {
         self.schedulePreference = schedulePreference
         self.loginItem = loginItem
         self.isInUse = isInUse
+        self.identity = identity
         // These follow the home folder, so that a test never writes in the real one.
         monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
         alertStore = AlertStore(fileURL: home.appendingPathComponent(".faxina/alerts.json"))

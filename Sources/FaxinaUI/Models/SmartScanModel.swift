@@ -44,7 +44,8 @@ public final class SmartScanModel {
     /// Something is being removed: what is measured meanwhile would be wrong.
     var isBlocked: () -> Bool = { false }
     var onStart: () -> Void = {}
-    var onFinish: (_ isScheduled: Bool) -> Void = { _ in }
+    /// `isWhole`: every step looked, now, at all it had to.
+    var onFinish: (_ isScheduled: Bool, _ isWhole: Bool) -> Void = { _, _ in }
     /// Nobody asked for the last one: it was the time for it.
     private(set) var isScheduled = false
 
@@ -62,6 +63,7 @@ public final class SmartScanModel {
     private var startedAt = Date.distantPast
     private var failures: [Step: String] = [:]
     private var withoutFolder: Set<Step> = []
+    private var looked: Set<Step> = []
 
     private let environment: AppEnvironment
     private let cleanup: CleanupModel
@@ -108,18 +110,19 @@ public final class SmartScanModel {
         startedAt = Date()
         for step in steps {
             phase = .scanning(step)
+            guard !isBusy(step), !isScheduled || !isKept(step) else { continue }
             let failure = await look(step)
             guard run == generation else { return }
             failures[step] = failure
+            // Not when it was cancelled on its own screen, or changed there meanwhile.
+            if failure == nil, case .found = status(of: step) { looked.insert(step) }
         }
         phase = .results(Date())
-        onFinish(isScheduled)
+        onFinish(isScheduled, looked.union(withoutFolder).isSuperset(of: Step.allCases))
     }
 
-    /// What went wrong, if anything. A screen that someone is using is left alone, with
-    /// what it already found.
+    /// What went wrong, if anything.
     private func look(_ step: Step) async -> String? {
-        guard !isBusy(step) else { return nil }
         // A broken configuration is explained by the search itself.
         let config = try? environment.scanConfig()
         switch step {
@@ -143,12 +146,26 @@ public final class SmartScanModel {
             let model: FileMoveModel = step == .largeFiles ? files : duplicates
             return model.phase == .idle ? model.errorMessage : nil
         case .trash:
-            await trash.scan()
+            await trash.scan(withDisks: !isScheduled)
             return trash.phase == .idle ? trash.errorMessage : nil
         }
     }
 
-    /// Its own search is running, something was chosen there, or it is asking or removing.
+    /// Nobody asked for this scan, so it does not take away what someone may be reading, or
+    /// the report of a removal that left something behind.
+    private func isKept(_ step: Step) -> Bool {
+        switch status(of: step) {
+        case .cleaned(whole: false): return true
+        case .cleaned, .found, .outdated, .inUse: if environment.isInUse() { return true }
+        case .searching, .noFolder, .leftOut, .failed, .notChecked: break
+        }
+        let model: FileMoveModel? = step == .largeFiles ? files : step == .duplicates ? duplicates : nil
+        guard case .done(let review, let results, let stopped) = model?.phase else { return false }
+        return stopped || !review.refused.isEmpty || results.contains { if case .trashed = $0.outcome { false } else { true } }
+    }
+
+    /// Someone is using that screen, which stays with what it already found: its own search
+    /// is running, something was chosen there, or it is asking or removing.
     private func isBusy(_ step: Step) -> Bool {
         switch step {
         case .projects:
@@ -198,6 +215,7 @@ public final class SmartScanModel {
         errorMessage = nil
         failures = [:]
         withoutFolder = []
+        looked = []
     }
 
     /// The last thing the search that is running said it was doing.

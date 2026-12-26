@@ -22,7 +22,13 @@ struct SmartScanView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .whileVisible { state.schedule.markSeen() }
+        .whileVisible {
+            // It may finish with this screen already open, and with nobody in front of it.
+            while !Task.isCancelled {
+                state.schedule.markSeenIfInUse()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private var start: some View {

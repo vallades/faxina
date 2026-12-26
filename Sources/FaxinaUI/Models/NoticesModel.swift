@@ -101,6 +101,11 @@ public final class NoticesModel {
     /// Once a minute. What comes up in the quiet hours is told when they end, if it is
     /// still there.
     func tell() async {
+        // Cleaned on its own screen, for example.
+        if let toldScan, finishedScan() != toldScan {
+            self.toldScan = nil
+            withdrawOld()
+        }
         guard settings.isOn, !isTelling, !quiet.contains(now()) else { return }
         guard !alerts.untold(now: now()).isEmpty || untoldScan != nil else { return }
         isTelling = true

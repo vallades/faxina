@@ -150,6 +150,11 @@ private struct FreeSpace: View {
                 ProgressView(value: Double(space.used), total: Double(space.total)).tint(Theme.lavender)
             }
         }
-        .task { await model.readSpace() }
+        .whileVisible {
+            while !Task.isCancelled {
+                await model.readSpace()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 }

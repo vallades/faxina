@@ -18,7 +18,7 @@ struct AlertsView: View {
                     ScreenHeader(title: "Alertas", subtitle: "A Faxina avisa e sugere. Quem decide é você.")
                     if state.waitingCount == 0 { nothing }
                     section("Precisam de você", model.visible.filter(\.isUrgent))
-                    section("Quando der", model.visible.filter { !$0.isUrgent }, scan: state.schedule.unseen)
+                    section("Quando der", model.visible.filter { !$0.isUrgent }, scan: state.finishedScan, needsScan: state.schedule.needsScan)
                 }
                 .padding(24)
             }
@@ -49,8 +49,8 @@ struct AlertsView: View {
         .padding(.vertical, 60)
     }
 
-    @ViewBuilder private func section(_ title: String, _ kinds: [AlertKind], scan: Date? = nil) -> some View {
-        if !kinds.isEmpty || scan != nil {
+    @ViewBuilder private func section(_ title: String, _ kinds: [AlertKind], scan: Date? = nil, needsScan: Bool = false) -> some View {
+        if !kinds.isEmpty || scan != nil || needsScan {
             Text(title).font(.system(size: 15, weight: .bold)).padding(.top, 6)
             ForEach(kinds, id: \.self) { kind in
                 card(
@@ -65,6 +65,12 @@ struct AlertsView: View {
                     detail: SmartText.summary(state.smart) + " Nada foi apagado: só você decide.",
                     since: scan, action: "Ver resultado", screen: .smartScan
                 ) { state.schedule.markSeen() }
+            }
+            if needsScan {
+                card(
+                    "calendar.badge.exclamationmark", isUrgent: false, title: "A verificação agendada espera por você",
+                    detail: ScheduleText.need, since: nil, action: "Verificar", screen: .smartScan
+                ) { state.schedule.hideNeed() }
             }
         }
     }

@@ -276,7 +276,8 @@ private struct Fake {
         #expect(schedule.isDue(try date(3, 3, 10, 1), calendar: calendar))
     }
 
-    /// On March 8th, 2026, two o'clock does not exist in New York.
+    /// On March 8th, 2026, two o'clock does not exist in New York. On November 1st, one
+    /// o'clock comes twice.
     @Test func whenTheClocksChange() throws {
         var schedule = try schedule()
         schedule.isDaily = true
@@ -284,6 +285,14 @@ private struct Fake {
         schedule.since = try date(3, 7, 12)
         #expect(!schedule.isDue(try date(3, 8, 1, 59), calendar: calendar))
         #expect(schedule.isDue(try date(3, 8, 3, 1), calendar: calendar))
+        schedule.time = 60
+        let midnight = try date(11, 1, 0)
+        schedule.since = midnight - 3600
+        #expect(schedule.isDue(midnight + 3660, calendar: calendar))
+        schedule.since = midnight + 3660
+        #expect(!schedule.isDue(midnight + 2 * 3600 + 120, calendar: calendar))
+        #expect(!schedule.isDue(midnight + 12 * 3600, calendar: calendar))
+        #expect(schedule.isDue(try date(11, 2, 1, 1), calendar: calendar))
     }
 
     @Test func withoutAStartNothingIsOwed() {

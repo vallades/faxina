@@ -216,12 +216,12 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 É a verificação inteligente, começada pelo relógio. `ScanSchedule`, no motor, decide se está na hora; `ScheduleModel` confere uma vez por minuto se pode começar.
 
 - **Só lê, e não grava o plano.** Sem argumento, `faxina apply` usa o plano mais recente, que não pode ser um que ninguém pediu. O resultado fica na memória, na tela da Verificação inteligente, até o app ser encerrado.
-- **Só liga depois de uma verificação manual completa**, para os pedidos de permissão do macOS não surgirem com a pessoa longe.
-- **Não começa** durante uma remoção ou outra verificação, na primeira execução, fora da tomada (se for essa a escolha) ou com a Faxina em uso nos últimos 5 minutos. Nesses casos espera, e começa assim que puder.
-- **Uma vez só**, por mais horários que tenham passado com o Mac dormindo. A hora é anotada antes de começar: uma busca que falha não se repete a cada minuto.
-- **Telas com algo marcado ficam como estão**, como na verificação manual.
+- **Só roda depois de uma verificação manual completa e sem falhas**, para os pedidos de permissão do macOS não surgirem com a pessoa longe. Se as pastas mudarem, ou a assinatura do app, o que faz o macOS esquecer as permissões, ela espera por outra e avisa em Alertas. As Lixeiras dos outros discos ficam de fora pelo mesmo motivo.
+- **Não começa** durante uma remoção ou outra verificação, fora da tomada (se for essa a escolha) ou com a Faxina em uso nos últimos 5 minutos. Nesses casos espera, e começa assim que puder.
+- **Uma vez só**, por mais horários que tenham passado com o Mac dormindo. Uma busca que falha ou é cancelada fica para a próxima data. Se o app for encerrado no meio, ela é tentada mais uma vez.
+- **Telas com algo marcado ficam como estão**, como na verificação manual. Também ficam o relatório de uma limpeza com pendências e, com a Faxina em uso, o que já estava na tela.
 - **Duplicados ficam de fora**, porque comparar arquivos exige ler o conteúdo deles.
-- **Guarda só** a escolha e quando rodou, nas preferências do app.
+- **Guarda só** a escolha, quando rodou e um resumo criptográfico das pastas e da assinatura, nas preferências do app.
 
 ### Abrir com o Mac
 
