@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Rede**: quanto o Mac recebe e envia agora, o total desde que ele ligou e quanto passa por app. Só conta bytes: com quem cada app conversa não é lido nem mostrado.
 - Tela **Bateria**: capacidade em comparação com quando era nova, condição, ciclos, carga, tempo restante e os apps que mais gastam energia agora.
 - Histórico da bateria e do espaço livre: um registro por dia em que a Faxina está aberta, em `~/.faxina/monitor.jsonl`, só neste Mac e sem nomes de apps.
 - Tela **Ao vivo**: memória, pressão de memória, CPU e espaço livre agora, e os apps que mais usam memória, CPU e energia. Só lê enquanto a tela está à vista, e não grava nada. "Encerrar" pede ao app para fechar, depois de uma confirmação, sem forçar.

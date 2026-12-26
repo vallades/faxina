@@ -47,6 +47,7 @@ public struct RootView: View {
         case .diskMap: DiskMapView(state: state)
         case .live: LiveView(state: state)
         case .battery: BatteryView(state: state)
+        case .network: NetworkView(state: state)
         case .history: HistoryView(model: state.history)
         case .settings: SettingsView(state: state)
         }

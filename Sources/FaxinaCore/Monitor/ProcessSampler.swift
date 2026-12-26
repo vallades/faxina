@@ -70,14 +70,12 @@ public enum ProcessSampler {
         var found: [String: AppUse] = [:]
         var spent: [String: UInt64] = [:]
         for process in reading.processes {
-            let appPath = openApps[process.pid] ?? app(of: process.path, openApps: openPaths)
-            let name = (appPath ?? process.path).split(separator: "/").last.map(String.init) ?? process.path
-            let id = appPath ?? name
+            let owner = owner(of: process.pid, path: process.path, openApps: openApps, openPaths: openPaths)
+            let id = owner.id
             var app =
                 found[id]
                 ?? AppUse(
-                    id: id, name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, appPath: appPath, memory: 0,
-                    cpu: elapsed > 0 ? 0 : nil)
+                    id: id, name: owner.name, appPath: owner.appPath, memory: 0, cpu: elapsed > 0 ? 0 : nil)
             app.memory += process.memory
             if elapsed > 0, let earlier {
                 let work = work(of: process, since: before[process.pid], at: earlier.time)
@@ -106,6 +104,24 @@ public enum ProcessSampler {
         }
         // One that began in between did everything in between. Of any other, it is not known.
         return process.startedAt >= time ? (process.cpuTime, process.energy) : (0, 0)
+    }
+
+    /// The app a process belongs to, or its program when it is not part of one.
+    public struct Owner: Sendable, Equatable {
+        public var id: String
+        public var name: String
+        public var appPath: String?
+    }
+
+    public static func owner(of pid: Int32, path: String, openApps: [Int32: String]) -> Owner {
+        owner(of: pid, path: path, openApps: openApps, openPaths: Set(openApps.values))
+    }
+
+    private static func owner(of pid: Int32, path: String, openApps: [Int32: String], openPaths: Set<String>) -> Owner {
+        let appPath = openApps[pid] ?? app(of: path, openApps: openPaths)
+        let name = (appPath ?? path).split(separator: "/").last.map(String.init) ?? path
+        return Owner(
+            id: appPath ?? name, name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, appPath: appPath)
     }
 
     /// The outermost app the program is in, or the open one closest to it.
@@ -142,16 +158,19 @@ public enum ProcessSampler {
     }
 
     private static func use(_ pid: Int32) -> ProcessUse? {
-        guard let usage = usage(pid) else { return nil }
+        guard let usage = usage(pid), let path = path(of: pid) else { return nil }
+        return ProcessUse(
+            pid: pid, startedAt: usage.ri_proc_start_abstime, path: path,
+            memory: Int64(clamping: usage.ri_phys_footprint),
+            cpuTime: usage.ri_user_time &+ usage.ri_system_time, energy: usage.ri_energy_nj)
+    }
+
+    /// Where its program is, or only a short name when the file is gone.
+    public static func path(of pid: Int32) -> String? {
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         var length = proc_pidpath(pid, &path, UInt32(path.count))
         // The file is gone, as after an update: the process goes on, and has a short name.
         if length <= 0 { length = proc_name(pid, &path, UInt32(path.count)) }
-        guard length > 0 else { return nil }
-        return ProcessUse(
-            pid: pid, startedAt: usage.ri_proc_start_abstime,
-            path: String(decoding: path.prefix(Int(length)), as: UTF8.self),
-            memory: Int64(clamping: usage.ri_phys_footprint),
-            cpuTime: usage.ri_user_time &+ usage.ri_system_time, energy: usage.ri_energy_nj)
+        return length > 0 ? String(decoding: path.prefix(Int(length)), as: UTF8.self) : nil
     }
 }

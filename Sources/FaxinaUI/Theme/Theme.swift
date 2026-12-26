@@ -7,6 +7,7 @@ enum Theme {
     static let amber = Color(red: 1.0, green: 0.80, blue: 0.45)
     static let lime = Color(red: 0.80, green: 0.93, blue: 0.45)
     static let aqua = Color(red: 0.60, green: 0.94, blue: 0.96)
+    static let sky = Color(red: 0.66, green: 0.86, blue: 1.0)
     static let coral = Color(red: 1.0, green: 0.55, blue: 0.47)
     static let ink = Color(red: 0.11, green: 0.07, blue: 0.25)
     static let text = Color.white
@@ -75,7 +76,7 @@ extension Screen {
         switch self {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
-        case .diskMap: .blue
+        case .diskMap, .network: .blue
         case .junk, .battery: .green
         case .live: .teal
         case .home, .smartScan, .projects, .tools, .trash, .history, .settings: .purple

@@ -22,9 +22,12 @@ enum ProcessRunner {
     /// program and the ones it started are asked to end, and killed `grace` seconds later.
     /// One that it leaves running after ending well is not waited for: do not use this with
     /// a program whose answer comes from another that outlives it.
+    ///
+    /// Its input is empty. With `keepsInputOpen`, it is a pipe where nothing is ever written,
+    /// for a program that would keep reading an empty input again and again.
     static func run(
         executableURL: URL, arguments: [String], environment: [String: String],
-        directory: URL? = nil, timeout: TimeInterval, grace: TimeInterval = 0
+        directory: URL? = nil, keepsInputOpen: Bool = false, timeout: TimeInterval, grace: TimeInterval = 0
     ) throws -> Output {
         let process = Process()
         process.executableURL = executableURL
@@ -34,12 +37,15 @@ enum ProcessRunner {
 
         let output = Pipe()
         let errors = Pipe()
-        process.standardInput = FileHandle.nullDevice
+        let input = keepsInputOpen ? Pipe() : nil
+        process.standardInput = input ?? FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = errors
         defer {
             try? output.fileHandleForReading.close()
             try? errors.fileHandleForReading.close()
+            try? input?.fileHandleForReading.close()
+            try? input?.fileHandleForWriting.close()
         }
         try process.run()
         try? output.fileHandleForWriting.close()
