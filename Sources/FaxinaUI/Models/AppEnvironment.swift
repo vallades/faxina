@@ -23,6 +23,7 @@ public struct AppEnvironment: Sendable {
     public var isRunning: @Sendable (String) -> Bool
     /// Asks it to close, as Command-Q does. Never forces.
     public var quit: @MainActor @Sendable (String) -> Void
+    public var monitor: MonitorSource
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -45,6 +46,7 @@ public struct AppEnvironment: Sendable {
         quit: @escaping @MainActor @Sendable (String) -> Void = {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: $0) { app.terminate() }
         },
+        monitor: MonitorSource = .live,
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -60,6 +62,7 @@ public struct AppEnvironment: Sendable {
         self.space = space ?? { DiskSpace.read(at: home) }
         self.isRunning = isRunning
         self.quit = quit
+        self.monitor = monitor
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }

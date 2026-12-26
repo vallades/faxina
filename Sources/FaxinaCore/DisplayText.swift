@@ -15,6 +15,25 @@ public enum DisplayText {
         return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") + " " + units[unit]
     }
 
+    /// Memory is sold and shown in units of 1024, unlike disks: 16 GB, not 17,2 GB.
+    public static func memory(_ bytes: Int64) -> String {
+        var value = Double(max(bytes, 0)) / 1024
+        var unit = 0
+        let units = ["kB", "MB", "GB", "TB"]
+        while value >= 1023.95 && unit < units.count - 1 {
+            value /= 1024
+            unit += 1
+        }
+        let number = String(format: unit < 2 ? "%.0f" : "%.1f", value)
+        return (number.hasSuffix(".0") ? String(number.dropLast(2)) : number)
+            .replacingOccurrences(of: ".", with: ",") + " " + units[unit]
+    }
+
+    /// `share` is 1 for 100%.
+    public static func percent(_ share: Double, decimals: Int = 0) -> String {
+        String(format: "%.\(decimals)f", share * 100).replacingOccurrences(of: ".", with: ",") + "%"
+    }
+
     /// The home folder as `~`, with control characters made visible.
     public static func path(_ path: String) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path

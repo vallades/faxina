@@ -30,6 +30,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Measure/` | tamanho real no APFS | pronto |
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
+| `Monitor/` | memória, CPU e energia de agora | em andamento: faltam bateria e rede |
 | `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
 
 ## O app
@@ -45,7 +46,7 @@ O app grava `roots`, `fileRoots`, `protectedPaths` e `idleDays` em `~/.faxina/co
 
 `scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
 
-No app ainda entram dois módulos: **Monitor** (amostras de CPU, memória, disco, rede e bateria) e **Alertas** (limites, agenda e notificações).
+No app ainda entram o painel da barra de menus e os **Alertas** (limites, agenda e notificações).
 
 ## Segurança na hora de agir
 
@@ -149,6 +150,19 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **O que não foi lido é dito.** O motor marca em `Skipped.unread` o que ficou de fora por não ter sido lido. "Nada" só aparece quando não há nenhuma marca dessas; uma pasta protegida dentro do lugar da busca é escolha sua e não conta, mas um lugar inteiro protegido, como a pasta Downloads, conta. Uma busca que falha não para as outras.
 - **O que você está fazendo em outra tela fica como está.** Se há uma busca rodando, algo que você marcou ou uma pergunta aberta, aquela busca não é refeita, e o cartão e o total dizem que o resultado é anterior.
 - **Cancelar** interrompe a busca em andamento. A de projetos lança erro em vez de devolver um plano pela metade. O que as buscas anteriores acharam continua nas telas delas.
+
+## Monitor
+
+`SystemSampler` e `ProcessSampler` só leem, e o que leem fica na memória: nada é gravado nem enviado. A única ação é pedir a um app para fechar.
+
+- **Só lê enquanto alguém olha.** Com a janela fechada, minimizada ou coberta, o `MonitorModel` para. À vista, lê a cada 2 segundos.
+- **Memória usada** é a dos apps, mais a reservada pelo sistema, mais a comprimida, como no Monitor de Atividade. A pressão é a que o macOS informa. Memória usa unidades de 1024 (16 GB), e disco, de 1000.
+- **Por processo**, `proc_pid_rusage` só responde sobre os da própria pessoa. Os do sistema e os de outros usuários entram só nos totais, e a tela diz isso.
+- **Um app soma os processos que estão dentro dele.** Um app aberto que mora dentro de outro conta à parte. Programas sem app são somados pelo nome.
+- **CPU e energia são a diferença entre duas leituras.** Um número de processo reaproveitado é reconhecido pela hora de início, e um processo antigo que só apareceu agora não conta o que fez antes.
+- **Energia** é a parte de cada app no que esses processos gastaram. Não é o índice do Monitor de Atividade, cuja fórmula não é pública. A coluna some onde o Mac não informa.
+- **O que o macOS não informa** aparece como não disponível, nunca como zero.
+- **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 
 ## O que o macOS permite (sem administrador)
 
