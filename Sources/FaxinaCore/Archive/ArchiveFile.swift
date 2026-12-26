@@ -30,14 +30,55 @@ enum ArchiveFile {
         }
     }
 
-    static func write(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
+    static func write(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32, at offset: Int64 = 0) throws {
         var written = 0
         while written < bytes.count {
-            let count = Darwin.write(descriptor, bytes.baseAddress! + written, bytes.count - written)
+            let count = pwrite(
+                descriptor, bytes.baseAddress! + written, bytes.count - written, off_t(offset) + off_t(written))
             if count < 0, errno == EINTR { continue }
             guard count > 0 else { throw Failure(code: count < 0 ? errno : EIO, isDisk: true) }
             written += count
         }
+    }
+
+    /// How much of `bytes`, that belong at `offset`, is already in the file, which goes up
+    /// to `end`. When it stops matching, the file is cut there, as long as it has nothing
+    /// but zeros from then on. `nil`, with the file untouched, when it has something else.
+    static func keep(
+        _ descriptor: Int32, from offset: Int64, to end: Int64, matching bytes: UnsafeRawBufferPointer
+    ) throws -> Int64? {
+        let piece = UnsafeMutableRawBufferPointer.allocate(byteCount: chunk, alignment: Int(getpagesize()))
+        defer { piece.deallocate() }
+        func read(at place: Int64, _ wanted: Int64) throws -> Int {
+            while true {
+                try Task.checkCancellation()
+                let count = pread(descriptor, piece.baseAddress, Int(min(wanted, Int64(chunk))), off_t(place))
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { throw Failure(code: count < 0 ? errno : EIO, isDisk: true) }
+                return count
+            }
+        }
+        let wanted = min(Int64(bytes.count), end - offset)
+        var same: Int64 = 0
+        while same < wanted {
+            let count = try read(at: offset + same, wanted - same)
+            if memcmp(piece.baseAddress!, bytes.baseAddress! + Int(same), count) == 0 {
+                same += Int64(count)
+                continue
+            }
+            var first = 0
+            while piece[first] == bytes[Int(same) + first] { first += 1 }
+            same += Int64(first)
+            var place = offset + same
+            while place < end {
+                let count = try read(at: place, end - place)
+                guard piece[..<count].allSatisfy({ $0 == 0 }) else { return nil }
+                place += Int64(count)
+            }
+            guard ftruncate(descriptor, off_t(offset + same)) == 0 else { throw Failure(code: errno, isDisk: true) }
+            return same
+        }
+        return same
     }
 
     /// Forgets what memory still holds of the file, so that the next read asks the disk.

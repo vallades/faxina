@@ -36,6 +36,8 @@ struct ArchiveCopier {
     let work: Int32
     let total: Int64
     let hooks: Hooks
+    /// `work` holds what an earlier copy managed to write.
+    var isResuming = false
     let progress: @Sendable (ArchiveProgress) -> Void
 
     struct Copied {
@@ -112,7 +114,12 @@ struct ArchiveCopier {
                 let last = (path as NSString).lastPathComponent
                 switch entry.kind {
                 case .folder:
-                    guard mkdirat(parent, last, S_IRWXU) == 0 else { throw Self.disk(errno, path) }
+                    if mkdirat(parent, last, S_IRWXU) != 0 {
+                        guard errno == EEXIST, isResuming else { throw Self.disk(errno, path) }
+                        let there = openat(parent, last, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                        guard there >= 0 else { throw Self.notTheSame(path) }
+                        close(there)
+                    }
                     copied.items.append(.init(path: path, kind: .folder))
                 case .link:
                     guard let target = ArchiveFile.target(entry.name, in: entry.directory) else {
@@ -120,7 +127,12 @@ struct ArchiveCopier {
                     }
                     var item = ArchiveManifest.Item(path: path, kind: .link, sha256: ArchiveFile.digest(ofTarget: target))
                     if volume.keepsLinks {
-                        guard symlinkat(target, parent, last) == 0 else { throw Self.disk(errno, path) }
+                        if symlinkat(target, parent, last) != 0 {
+                            guard errno == EEXIST, isResuming else { throw Self.disk(errno, path) }
+                            guard ArchiveFile.target(Array(last.utf8CString), in: parent) == target else {
+                                throw Self.notTheSame(path)
+                            }
+                        }
                     } else {
                         item.isMissing = true
                     }
@@ -194,10 +206,26 @@ struct ArchiveCopier {
         }
 
         // Never over something that is there, but for what macOS wrote by itself.
-        let copy = openat(
-            parent, (path as NSString).lastPathComponent,
-            O_RDWR | O_CREAT | (replacing ? O_TRUNC : O_EXCL) | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC,
-            mode_t(S_IRUSR | S_IWUSR))
+        let last = (path as NSString).lastPathComponent
+        let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        var copy = openat(
+            parent, last, flags | O_CREAT | (replacing ? O_TRUNC : O_EXCL), mode_t(S_IRUSR | S_IWUSR))
+        /// Where the part left by an earlier copy ends.
+        var there: Int64 = 0
+        if copy < 0, errno == EEXIST, isResuming {
+            copy = openat(parent, last, flags)
+            var info = stat()
+            if copy >= 0 {
+                guard fstat(copy, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                    info.st_size <= entry.info.st_size
+                else {
+                    close(copy)
+                    throw Self.notTheSame(path)
+                }
+                there = info.st_size
+                fremovexattr(copy, XATTR_RESOURCEFORK_NAME, 0)
+            }
+        }
         guard copy >= 0 else { throw Self.disk(errno, path) }
         defer { close(copy) }
         _ = fcntl(copy, F_NOCACHE, 1)
@@ -207,9 +235,20 @@ struct ArchiveCopier {
             var size: Int64 = 0
             try ArchiveFile.read(original) { bytes in
                 hash.update(bufferPointer: bytes)
-                let problem = hooks.willWrite(path)
-                guard problem == 0 else { throw ArchiveFile.Failure(code: problem, isDisk: true) }
-                try ArchiveFile.write(bytes, to: copy)
+                var missing = bytes
+                if size < there {
+                    let same = try ArchiveFile.keep(copy, from: size, to: there, matching: bytes)
+                    // Only zeros after a difference: the disk made room and was cut off
+                    // before writing. Anything else is content, and is not written over.
+                    guard let same else { throw Self.notTheSame(path) }
+                    if same < min(Int64(bytes.count), there - size) { there = size + same }
+                    missing = UnsafeRawBufferPointer(rebasing: bytes[Int(same)...])
+                }
+                if !missing.isEmpty {
+                    let problem = hooks.willWrite(path)
+                    guard problem == 0 else { throw ArchiveFile.Failure(code: problem, isDisk: true) }
+                    try ArchiveFile.write(missing, to: copy, at: size + Int64(bytes.count - missing.count))
+                }
                 size += Int64(bytes.count)
                 progress(Int64(bytes.count))
             }
@@ -309,7 +348,7 @@ struct ArchiveCopier {
 
     /// Written by the Finder whenever someone looks at a folder. It holds how the window
     /// looked, and it is no reason to throw away hours of copying.
-    private static let finderFile = ".DS_Store"
+    static let finderFile = ".DS_Store"
 
     private static func isWindow(_ path: String, _ kind: ArchiveManifest.Kind?) -> Bool {
         kind == .file && path.hasSuffix("/" + finderFile)
@@ -371,14 +410,25 @@ struct ArchiveCopier {
 
     // MARK: - Messages
 
-    struct Problem: Error, Equatable { var message: String }
+    struct Problem: Error, Equatable {
+        var message: String
+        /// The disk answered, and what it has is something else.
+        var isDifferent = false
+    }
 
     static func changed(_ path: String) -> Problem {
         Problem(message: "O original mudou desde o começo da cópia: \(ArchiveCheck.shown(path)).")
     }
 
+    /// Of what an earlier copy left.
+    static func notTheSame(_ path: String) -> Problem {
+        Problem(
+            message: "O que já estava no HD não é igual ao original: \(ArchiveCheck.shown(path)). "
+                + "Nada foi regravado. Comece outra cópia, com outro nome.")
+    }
+
     static func different(_ path: String) -> Problem {
-        Problem(message: "O que foi lido de volta do HD não é igual ao original: \(ArchiveCheck.shown(path)).")
+        Problem(message: "O que foi lido de volta do HD não é igual ao original: \(ArchiveCheck.shown(path)).", isDifferent: true)
     }
 
     /// It could not be opened on the disk: gone from there, or the disk is gone.

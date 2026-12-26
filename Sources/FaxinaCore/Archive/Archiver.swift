@@ -62,14 +62,15 @@ public struct Archiver: Sendable {
     /// Read only. Says what would be copied, and throws `ArchiveError` when it cannot be.
     public func review(_ request: ArchiveRequest) throws -> ArchiveReview { try check.review(request) }
 
-    /// Copies what was confirmed. Until everything was read back and matches, the copy
+    /// Copies what was confirmed, going on from an earlier copy when that is what was
+    /// asked. `id` is the one a new copy gets. Until everything was read back and matches, the copy
     /// stays in a folder whose name says it is not finished. Nothing is ever removed:
     /// neither the original nor what an interrupted copy leaves on the disk.
     ///
     /// Throws `ArchiveError`. When the task is cancelled, `ArchiveError.stopped` if there is
     /// something on the disk, and `CancellationError` if nothing was written.
     public func copy(
-        _ confirmed: ArchiveReview, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
+        _ confirmed: ArchiveReview, id: String = UUID().uuidString, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
     ) throws -> ArchiveCopy {
         let startedAt = Date()
         var review = try check.review(confirmed.request)
@@ -82,7 +83,7 @@ public struct Archiver: Sendable {
         guard review == confirmed else { throw ArchiveError.refused("O original mudou depois da conferência. Confira de novo.") }
         review.volume = volume
 
-        let id = UUID().uuidString
+        let id = review.request.resuming ?? id
         var entry = HistoryEntry(
             date: startedAt, operationID: id, planID: Self.planID, ruleID: Self.planID, path: review.request.source,
             action: .archive, size: review.size, outcome: .started, detail: "para \(review.destination)")
@@ -144,20 +145,26 @@ public struct Archiver: Sendable {
         guard let now = volume(folder), now.isSame(as: review.volume) else {
             throw ArchiveError.refused("O disco não é mais o que foi conferido. Confira de novo.")
         }
-        guard mkdirat(folder, workName, S_IRWXU) == 0 else {
-            if errno == EEXIST { throw ArchiveError.leftover(review.workFolder) }
+        let isResuming = request.resuming != nil
+        guard isResuming || mkdirat(folder, workName, S_IRWXU) == 0 else {
+            if errno == EEXIST { throw ArchiveError.leftover(review.workFolder, id: nil) }
             throw ArchiveError.refused("Não foi possível gravar no HD: \(SystemMessage.describe(errno: errno)).")
         }
         didWrite()
         let work = openat(folder, workName, flags | O_NOFOLLOW)
         guard work >= 0 else { throw ArchiveCopier.disk(errno, workName) }
         defer { close(work) }
+        if isResuming {
+            guard ArchiveCheck.mark(on: work) == id else { throw ArchiveCopier.notTheSame(workName) }
+        } else {
+            ArchiveCheck.setMark(id, on: work)
+        }
 
         let source = try ArchiveSource(path: request.source)
         guard source.identity == review.identity else { throw ArchiveCopier.changed(request.name) }
         let copier = ArchiveCopier(
             source: source, name: request.name, volume: review.volume, work: work, total: review.size, hooks: hooks,
-            progress: progress)
+            isResuming: isResuming, progress: progress)
         let copied = try copier.copy()
         try sync(review.volume, folder)
 
@@ -171,7 +178,7 @@ public struct Archiver: Sendable {
 
         let manifest = try writeManifest(
             ArchiveManifest(id: id, name: request.name, createdAt: startedAt, items: copied.items),
-            named: request.name + ArchiveManifest.suffix, in: work)
+            named: request.name + ArchiveManifest.suffix, in: work, replacing: isResuming)
         hooks.willPublish()
         try Task.checkCancellation()
         try publish([request.name, request.name + ArchiveManifest.suffix], from: work, to: folder, review.volume)
@@ -191,9 +198,11 @@ public struct Archiver: Sendable {
     private struct Unconfirmed: Error { var message: String }
 
     /// Returns the digest of what was written, after reading it back.
-    private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32) throws -> String {
+    private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32, replacing: Bool) throws -> String {
         let data = try manifest.encoded()
-        let file = openat(work, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        // The earlier copy may have stopped after writing its own.
+        let file = openat(
+            work, name, O_RDWR | O_CREAT | (replacing ? O_TRUNC : O_EXCL) | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
         guard file >= 0 else { throw ArchiveCopier.disk(errno, name) }
         defer { close(file) }
         do {

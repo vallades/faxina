@@ -99,6 +99,13 @@ struct ArchiveSandbox {
         return result
     }
 
+    /// Of the copy that did not end.
+    func mark(_ name: String = "filme") -> String? {
+        let folder = open(path("hd/Arquivo/\(name).copiando"), O_RDONLY)
+        defer { close(folder) }
+        return ArchiveCheck.mark(on: folder)
+    }
+
     func history() throws -> [HistoryEntry.Outcome] { try files.history.entries().map(\.outcome) }
 }
 
@@ -426,7 +433,7 @@ func message(_ body: () throws -> Void) -> String? {
         #expect(try sandbox.history() == [.started, .failed], sourceLocation: sourceLocation)
         if comparingOriginal { #expect(try sandbox.tree("home") == before, sourceLocation: sourceLocation) }
         // The next try does not write over what stayed.
-        #expect(throws: ArchiveError.leftover(sandbox.path("hd/Arquivo/filme.copiando")), sourceLocation: sourceLocation) {
+        #expect(throws: ArchiveError.leftover(sandbox.path("hd/Arquivo/filme.copiando"), id: sandbox.mark()), sourceLocation: sourceLocation) {
             try archiver.review(sandbox.request())
         }
     }
@@ -685,7 +692,7 @@ func message(_ body: () throws -> Void) -> String? {
         let sandbox = try ArchiveSandbox()
         defer { sandbox.remove() }
         try sandbox.project()
-        let calls = Counter()
+        let calls = CallCount()
         let archiver = sandbox.archiver(hooks: .init(sync: { _ in calls.next() == 2 ? EIO : 0 }), flushing: true)
         let review = try archiver.review(sandbox.request())
         #expect { _ = try archiver.copy(review) } throws: { error in
@@ -702,7 +709,7 @@ func message(_ body: () throws -> Void) -> String? {
         let sandbox = try ArchiveSandbox()
         defer { sandbox.remove() }
         try sandbox.project()
-        let (calls, disk) = (Counter(), sandbox.disk)
+        let (calls, disk) = (CallCount(), sandbox.disk)
         let archiver = Archiver(config: sandbox.files.config(), history: sandbox.files.history, home: sandbox.files.home) { _ in
             var disk = disk
             if calls.next() == 3 { disk.uuid = "2" }
@@ -865,6 +872,41 @@ struct ArchiveDiskTests {
         }
     }
 
+    @Test(arguments: disks) func goesOnAndVerifiesLater(disk: String) throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let name = "retomada " + UUID().uuidString.prefix(8)
+        let count = CallCount()
+        func archiver(_ hooks: ArchiveCopier.Hooks) -> Archiver {
+            Archiver(
+                config: sandbox.files.config(), history: sandbox.files.history, home: sandbox.files.home,
+                volume: Self.volume, hooks: hooks)
+        }
+        var request = ArchiveRequest(source: sandbox.path("home/Projetos/filme"), folder: disk, name: name)
+        let broken = archiver(.init(willWrite: { $0.hasSuffix("cena 1.mov") && count.next() == 2 ? EIO : 0 }))
+        let first = try broken.review(request)
+        #expect(throws: ArchiveError.self) { _ = try broken.copy(first) }
+        do {
+            _ = try broken.review(request)
+        } catch ArchiveError.leftover(_, let id) { request.resuming = id }
+        #expect(request.resuming != nil)
+
+        let review = try archiver(.init()).review(request)
+        #expect(review.alreadyThere >= 4 << 20)
+        let copy = try archiver(.init()).copy(review)
+        #expect(FileManager.default.contentsEqual(
+            atPath: sandbox.path("home/Projetos/filme/cenas"), andPath: disk + "/" + name + "/cenas"))
+        // Also the hidden one that holds the mark, where there is one.
+        let left = try FileManager.default.contentsOfDirectory(atPath: disk).filter { $0.contains("copiando") && $0.contains(name) }
+        #expect(left.isEmpty)
+        var record = ArchiveRecord(id: copy.id, review: review)
+        record.finish(copy)
+        let shelf = ArchiveShelf(volume: Self.volume)
+        #expect(try shelf.verify(record, on: review.volume.path) == .matches)
+        #expect(ArchiveVolume.connected()[record.diskUUID ?? ""] == nil, "só os de /Volumes")
+    }
+
     /// More than fits, past the check.
     @Test(arguments: disks) func aFullDiskStopsTheCopy(disk: String) throws {
         let sandbox = try ArchiveSandbox()
@@ -882,7 +924,7 @@ struct ArchiveDiskTests {
     }
 }
 
-private final class Counter: @unchecked Sendable {
+final class CallCount: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     func next() -> Int { lock.withLock { count += 1; return count } }

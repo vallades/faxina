@@ -8,10 +8,13 @@ public struct ArchiveRequest: Sendable, Equatable {
     public var folder: String
     /// Name there.
     public var name: String
+    /// The copy that did not end and goes on from where it stopped.
+    public var resuming: String?
 
-    public init(source: String, folder: String, name: String? = nil) {
+    public init(source: String, folder: String, name: String? = nil, resuming: String? = nil) {
         self.source = source
         self.folder = folder
+        self.resuming = resuming
         self.name = name ?? SafetyFS.split(source).last ?? ""
     }
 }
@@ -31,6 +34,8 @@ public struct ArchiveReview: Sendable, Equatable {
     /// Files with a part this format does not keep. The first ones.
     public var losses: [String]
     public var lossCount: Int
+    /// Bytes an earlier copy left there.
+    public var alreadyThere: Int64 = 0
 
     var identity: FileIdentity
 
@@ -50,8 +55,9 @@ public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
     case protected(String)
     /// The same, because the name is taken there.
     case nameTaken(String)
-    /// An earlier copy of the same item did not end, and is still at this path.
-    case leftover(String)
+    /// An earlier copy with this name did not end, and is still at this path. `id` when it
+    /// was Faxina that left it.
+    case leftover(String, id: String?)
     /// Stopped halfway. The original is as it was, and what was copied is still at `leftover`.
     case interrupted(String, leftover: String)
     /// The same, because it was asked to stop.
@@ -61,7 +67,7 @@ public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
         switch self {
         case .refused(let detail), .protected(let detail): detail
         case .nameTaken(let name): "Já existe “\(DisplayText.printable(name))” nessa pasta do HD. Escolha outro nome."
-        case .leftover(let path):
+        case .leftover(let path, _):
             "Uma cópia que não terminou ainda está no HD: \(DisplayText.printable((path as NSString).lastPathComponent))."
         case .interrupted(let detail, _): detail
         case .stopped: "A cópia parou a pedido."
@@ -88,7 +94,8 @@ struct ArchiveCheck {
         guard request.source.hasPrefix("/"), request.folder.hasPrefix("/"),
             !(source + folder).contains(".."), !(request.source + request.folder).utf8.contains(0)
         else { throw ArchiveError.refused("Caminho inválido.") }
-        let request = ArchiveRequest(source: SafetyFS.join(source), folder: SafetyFS.join(folder), name: request.name)
+        let request = ArchiveRequest(source: SafetyFS.join(source), folder: SafetyFS.join(folder), name: request.name,
+            resuming: request.resuming)
 
         if let reason = Self.refusal(name: request.name) { throw ArchiveError.refused(reason) }
         try checkSource(source, exclusions)
@@ -241,14 +248,76 @@ struct ArchiveCheck {
         } catch let problem as ArchiveCopier.Problem {
             throw refuse(problem.message)
         }
+        let workName = request.name + Self.workSuffix
+        if let id = request.resuming {
+            guard Self.mark(of: workName, in: opened) == id else {
+                throw refuse("A cópia que não terminou não está mais nessa pasta do HD, ou não é a mesma.")
+            }
+            return volume
+        }
         do {
-            try Self.checkFree([request.name + Self.workSuffix], in: opened, volume)
+            try Self.checkFree([workName], in: opened, volume)
         } catch let problem as ArchiveCopier.Problem {
             throw refuse(problem.message)
         } catch {
-            throw ArchiveError.leftover(request.folder + "/" + request.name + Self.workSuffix)
+            throw ArchiveError.leftover(request.folder + "/" + workName, id: Self.mark(of: workName, in: opened))
         }
         return volume
+    }
+
+    // MARK: - An earlier copy
+
+    /// On the folder of a copy that did not end: tells Faxina's from any other.
+    private static let mark = "faxina.copia"
+
+    static func setMark(_ id: String, on folder: Int32) {
+        // Without it the copy cannot be resumed, and that is all.
+        _ = Array(id.utf8).withUnsafeBytes { fsetxattr(folder, mark, $0.baseAddress, $0.count, 0, 0) }
+    }
+
+    static func mark(on folder: Int32) -> String? {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let count = fgetxattr(folder, mark, &bytes, bytes.count, 0, 0)
+        guard count > 0, let id = UUID(uuidString: String(decoding: bytes.prefix(count), as: UTF8.self)) else { return nil }
+        return id.uuidString
+    }
+
+    private static func mark(of name: String, in folder: Int32) -> String? {
+        let work = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard work >= 0 else { return nil }
+        defer { close(work) }
+        return mark(on: work)
+    }
+
+    /// How a name is told from another on a disk that ignores case.
+    private static func key(_ path: String) -> String { SafetyFS.folded(SafetyFS.split(path)).joined(separator: "/") }
+
+    /// Bytes of the earlier copy. Everything in it has to be of the original, or it would
+    /// be delivered as if it were.
+    private func measureEarlier(_ review: ArchiveReview, holding known: Set<String>) throws -> Int64 {
+        let path = review.workFolder + "/" + review.request.name
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT { return 0 }
+            throw ArchiveError.refused("Não foi possível ler a cópia que não terminou: \(SystemMessage.describe(errno: errno)).")
+        }
+        var size: Int64 = 0
+        do {
+            try ArchiveSource(path: path).walk(visit: { entry in
+                let name = (entry.relative as NSString).lastPathComponent
+                // Written there by macOS on its own.
+                if name == ArchiveCopier.finderFile || (!review.volume.isNative && name.hasPrefix("._")) { return }
+                guard known.contains(Self.key(entry.relative)) else {
+                    throw ArchiveError.refused(
+                        "A cópia que não terminou tem \(Self.shown(entry.relative)), que não está mais no original. "
+                            + "Comece outra cópia, com outro nome.")
+                }
+                if entry.kind == .file { size += entry.info.st_size }
+            })
+        } catch let error as RemoverError {
+            throw ArchiveError.refused("Não foi possível ler a cópia que não terminou: \(error.localizedDescription)")
+        }
+        return size
     }
 
     /// Where there are `._` files, they follow the item they belong to, over whatever has
@@ -275,6 +344,7 @@ struct ArchiveCheck {
             request: request, isFolder: item.isFolder, files: 0, folders: 0, links: 0, size: 0, volume: volume,
             outsideLinks: [], outsideLinkCount: 0, losses: [], lossCount: 0, identity: item.identity)
         var needed: Int64 = 0
+        var known: Set<String> = []
         let block = max(volume.blockSize, 4096)
 
         func inspect(_ entry: ArchiveSource.Entry) throws {
@@ -288,6 +358,7 @@ struct ArchiveCheck {
             guard (request.name + "/" + entry.relative).utf8.count <= ArchiveSource.longestPath else {
                 throw refuse("tem um caminho longo demais.")
             }
+            if request.resuming != nil { known.insert(Self.key(entry.relative)) }
             // The entry and what the disk rounds up.
             needed += block
             switch entry.kind {
@@ -330,6 +401,10 @@ struct ArchiveCheck {
             try Remover.withoutDownloads { try ArchiveFile.leavingAccessDates { try item.walk(visit: inspect) } }
         } catch let error as RemoverError {
             throw ArchiveError.refused(Self.describe(error, request.source))
+        }
+        if request.resuming != nil {
+            review.alreadyThere = try measureEarlier(review, holding: known)
+            needed = max(needed - review.alreadyThere, 0)
         }
         needed += needed / 100 + 200_000_000
         guard volume.free >= needed else {
