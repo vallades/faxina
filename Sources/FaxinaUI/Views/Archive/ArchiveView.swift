@@ -44,10 +44,10 @@ struct ArchiveView: View {
             ArchiveCopiedView(model: model, copy: copy)
         case .removing:
             ArchiveProgressView(
-                model: model, title: "Conferindo o HD de novo…", stop: "Deixar no Mac",
+                model: model, title: "Conferindo tudo de novo…", stop: "Deixar o original",
                 note: "O original só vai para a Lixeira se tudo continuar igual.")
-        case .removed(let copy, _):
-            ArchiveRemovedView(state: state, copy: copy)
+        case .removed(let copy, let removal):
+            ArchiveRemovedView(state: state, copy: copy, isInDoubt: removal.doubt != nil)
         case .stopped(let review, let reason, let leftover):
             ArchiveStoppedView(model: model, review: review, reason: reason, leftover: leftover)
         }
@@ -250,7 +250,7 @@ private struct ArchiveCopiedView: View {
         VStack(spacing: 14) {
             Art(name: .clean, side: 110)
             Text(copy.isIncomplete ? "Copiado, com faltas" : "Copiado e conferido").font(.system(size: 26, weight: .bold))
-            Text("No HD: \(ArchiveText.content(review)). O original continua no Mac.")
+            Text("No HD: \(ArchiveText.content(review)). O original continua no lugar.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
             VStack(alignment: .leading, spacing: 10) {
@@ -311,12 +311,16 @@ private struct ArchiveCopiedView: View {
 private struct ArchiveRemovedView: View {
     let state: AppState
     let copy: ArchiveCopy
+    let isInDoubt: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             Art(name: .clean, side: 130)
-            Text("Arquivado").font(.system(size: 26, weight: .bold))
-            Text("O original está na Lixeira. O espaço no Mac, \(CleanupText.upTo(copy.review.size)), só é liberado quando você a esvaziar.")
+            Text(isInDoubt ? "Confira a Lixeira" : "Arquivado").font(.system(size: 26, weight: .bold))
+            Text(
+                isInDoubt
+                    ? "O original não está mais no lugar. Antes de esvaziar a Lixeira, veja se o que está lá é o que você arquivou."
+                    : "O original está na Lixeira. O espaço, \(CleanupText.upTo(copy.review.size)), só é liberado quando você a esvaziar.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
             Text(ArchiveText.place(copy.review)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).card(padding: 14)
@@ -360,7 +364,11 @@ private struct ArchiveStoppedView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Theme.secondaryText)
                     .textSelection(.enabled)
-                Text("A Faxina não apaga nada do HD. Para copiar de novo com o mesmo nome, apague isso no Finder.")
+                Text(
+                    leftover == review.destination
+                        ? "Religue o HD e abra a cópia para ver se está tudo lá. Não remova o original antes disso."
+                        : "A Faxina não apaga nada do HD. Para copiar de novo com o mesmo nome, apague isso no Finder."
+                )
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryText)
             }

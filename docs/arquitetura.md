@@ -228,8 +228,9 @@ O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas
 1. O disco tem de ser o mesmo, e o manifesto, o que foi gravado com a cópia.
 2. O HD é lido de novo, inteiro, e comparado com o manifesto.
 3. O original é comparado com o manifesto: nada a mais, nada a menos, nada diferente.
-4. Se algo estiver protegido, em uso, ou mudar durante a leitura, o original fica. O mesmo vale para uma cópia incompleta e para o histórico que não pôde ser gravado.
-5. A mudança para a Lixeira passa pelo mesmo `Remover` do resto do app.
+4. A leitura demora, e algo pode mudar depois de lido. Por isso a Faxina anota como cada item estava (tamanho, datas, inode) ao lê-lo, nos dois lados, e olha todos de novo logo antes de mover.
+5. Se algo estiver protegido, em uso, ou tiver mudado, o original fica. O mesmo vale para uma cópia incompleta, para o histórico que não pôde ser gravado e para quem pede para parar, até o último instante.
+6. A mudança para a Lixeira passa pelo mesmo `Remover` do resto do app.
 
 O que cada formato não guarda:
 
@@ -241,7 +242,7 @@ O que cada formato não guarda:
 | FAT32 | arquivos de 4 GB ou mais | recusa antes de copiar |
 | todos, menos APFS | datas arredondadas (até 2 s no FAT32) | a data exata fica no manifesto |
 
-Etiquetas, comentários, ícones e datas vão junto, mas não são comparados na leitura de volta. A trava do Finder e as listas de permissões não vão. O `.DS_Store`, que guarda a janela do Finder, é copiado, mas não conta como mudança do original. Um HD com defeito pode responder da própria memória em vez do disco: isso está fora do alcance de qualquer programa.
+Etiquetas, comentários, ícones e datas vão junto, mas não são comparados na leitura de volta. A trava do Finder e as listas de permissões não vão. O `.DS_Store`, que guarda a janela do Finder, é copiado, mas não conta como mudança do original nem da cópia. Em exFAT e FAT32, um programa que altere um arquivo já conferido, sem mudar o tamanho, e depois ponha a data de volta não é percebido: esses formatos não registram a mudança. Um HD com defeito pode responder da própria memória em vez do disco: isso está fora do alcance de qualquer programa.
 
 `scripts/testar-discos.sh` roda os testes em discos de verdade, um de cada formato, criados como imagens numa pasta temporária. O CI usa só a parte que não precisa montar discos.
 

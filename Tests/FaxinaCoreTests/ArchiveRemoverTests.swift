@@ -89,14 +89,146 @@ import Testing
         #expect(sandbox.trashed == ["filme"])
     }
 
-    @Test(arguments: ["roteiro.txt", "novo"]) func staysWhenItChangesWhileLooking(item: String) throws {
+    enum Moment: CaseIterable { case didVerify, willMove }
+
+    private func at(_ moment: Moment, _ body: @escaping @Sendable () -> Void) -> ArchiveRemover.Hooks {
+        moment == .didVerify ? .init(didVerify: body) : .init(willMove: body)
+    }
+
+    @Test(arguments: ["roteiro.txt", "novo", "cenas/nova.mov"], Moment.allCases)
+    func staysWhenItChangesWhileLooking(item: String, moment: Moment) throws {
         let (sandbox, copy) = try setUp()
         defer { sandbox.remove() }
         let path = sandbox.path("home/Projetos/filme/" + item)
-        for hooks in [
-            ArchiveRemover.Hooks(didVerify: { try? Data("x".utf8).write(to: URL(fileURLWithPath: path)) }),
-            ArchiveRemover.Hooks(willMove: { try? Data("y".utf8).write(to: URL(fileURLWithPath: path)) }),
-        ] { stays(sandbox, copy, saying: "mudou", hooks: hooks) }
+        stays(sandbox, copy, saying: "mudou", hooks: at(moment) { try? Data("x".utf8).write(to: URL(fileURLWithPath: path)) })
+    }
+
+    /// Same size, and the date put back.
+    @Test(arguments: ["filme/roteiro.txt", "video.mov"], Moment.allCases)
+    func staysWhenTheChangeIsHidden(item: String, moment: Moment) throws {
+        let (sandbox, copy) = try setUp(source: "home/Projetos/" + item.prefix { $0 != "/" })
+        defer { sandbox.remove() }
+        let path = sandbox.path("home/Projetos/" + item)
+        stays(sandbox, copy, saying: "mudou", hooks: at(moment) {
+            var info = stat()
+            lstat(path, &info)
+            let file = open(path, O_WRONLY)
+            pwrite(file, "x", 1, 5)
+            futimens(file, [info.st_atimespec, info.st_mtimespec])
+            close(file)
+        })
+        #expect(sandbox.exists("home/Projetos/" + item))
+    }
+
+    /// The `Remover` forgives a file with two names for a newer change time, because making
+    /// the other name is enough for that. Its content has to be the same all the same.
+    @Test func staysWhenAFileWithTwoNamesChangesInSecret() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let path = sandbox.path("home/Projetos/filme/roteiro.txt")
+        #expect(link(path, sandbox.path("home/outro nome.txt")) == 0)
+        let archiver = sandbox.archiver()
+        let copy = try archiver.copy(try archiver.review(sandbox.request()))
+        stays(sandbox, copy, saying: "mudou", hooks: .init(willMove: {
+            var info = stat()
+            lstat(path, &info)
+            let file = open(path, O_WRONLY)
+            pwrite(file, "x", 1, 5)
+            futimens(file, [info.st_atimespec, info.st_mtimespec])
+            close(file)
+        }))
+    }
+
+    /// Reading everything takes hours, and the copy may go away after it was read.
+    @Test(arguments: ["filme", "filme/roteiro.txt", "filme/atalho", "filme/pasta vazia", "filme.faxina.json"], Moment.allCases)
+    func staysWhenTheCopyGoesAwayAfterBeingRead(item: String, moment: Moment) throws {
+        let (sandbox, copy) = try setUp()
+        defer { sandbox.remove() }
+        let path = sandbox.path("hd/Arquivo/" + item)
+        stays(sandbox, copy, saying: "não é igual", hooks: at(moment) { try? FileManager.default.removeItem(atPath: path) })
+    }
+
+    @Test(arguments: Moment.allCases) func staysWhenTheCopyIsCutAfterBeingRead(moment: Moment) throws {
+        let (sandbox, copy) = try setUp()
+        defer { sandbox.remove() }
+        let path = sandbox.path("hd/Arquivo/filme/cenas/cena 1.mov")
+        stays(sandbox, copy, saying: "foi mexida", hooks: at(moment) { truncate(path, 0) })
+    }
+
+    @Test func looksAtThePlacesAgainAtTheEnd() throws {
+        let (sandbox, copy) = try setUp()
+        defer { sandbox.remove() }
+        // The very copy, on a disk that is another one by then.
+        let (disk, gone) = (sandbox.disk, Switch())
+        var remover = ArchiveRemover(
+            config: sandbox.files.config(), history: sandbox.files.history, trash: sandbox.throwAway,
+            home: sandbox.files.home, volume: { _ in gone.isOn ? nil : disk }, hooks: .init(willMove: { gone.isOn = true }))
+        #expect(message { _ = try remover.moveOriginalToTrash(copy) }?.contains("não está ligado") == true)
+
+        // Open in another program by then.
+        let tail = Process()
+        tail.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
+        tail.arguments = ["-f", sandbox.path("home/Projetos/filme/roteiro.txt")]
+        tail.standardOutput = FileHandle.nullDevice
+        remover = sandbox.remover(hooks: .init(willMove: {
+            try? tail.run()
+            usleep(500_000)
+        }))
+        defer { if tail.isRunning { tail.terminate() } }
+        #expect(message { _ = try remover.moveOriginalToTrash(copy) }?.contains("tail") == true)
+        #expect(sandbox.exists("home/Projetos/filme") && sandbox.trashed.isEmpty)
+    }
+
+    /// The person opens the copy and the original, as they are told to.
+    @Test func lookingInTheFinderDoesNotKeepIt() throws {
+        let (sandbox, first) = try setUp()
+        defer { sandbox.remove() }
+        for folder in ["hd/Arquivo/filme", "home/Projetos/filme", "home/Projetos/filme/cenas"] {
+            try sandbox.files.file(folder + "/.DS_Store", kilobytes: 6)
+        }
+        _ = try sandbox.remover().moveOriginalToTrash(first)
+        #expect(sandbox.trashed == ["filme"])
+        let archiver = sandbox.archiver()
+        let copy = try archiver.copy(try archiver.review(sandbox.request("home/Projetos/video.mov")))
+        #expect(setxattr(sandbox.path("home/Projetos/video.mov"), "com.example.aberto", "x", 1, 0, 0) == 0)
+        _ = try sandbox.remover().moveOriginalToTrash(copy)
+        #expect(sandbox.trashed == ["filme", "video.mov"])
+    }
+
+    /// Asked to stop while the whole original was being checked for the last time.
+    @Test(arguments: ["filme", "video.mov"]) func stoppingAtTheLastMomentKeepsIt(name: String) async throws {
+        let (sandbox, copy) = try setUp(source: "home/Projetos/" + name)
+        defer { sandbox.remove() }
+        let remover = sandbox.remover(hooks: .init(didStart: { withUnsafeCurrentTask { $0?.cancel() } }))
+        await #expect(throws: CancellationError.self) {
+            try await Task.detached { _ = try remover.moveOriginalToTrash(copy) }.value
+        }
+        #expect(sandbox.exists("home/Projetos/" + name) && sandbox.trashed.isEmpty)
+        #expect(try sandbox.history() == [.started, .done, .started, .failed])
+    }
+
+    /// The `Remover` looks too, for what happens after the last look.
+    @Test(arguments: ["filme/cenas/cena 1.mov", "video.mov"]) func staysWhenItChangesAtTheVeryEnd(item: String) throws {
+        let (sandbox, copy) = try setUp(source: "home/Projetos/" + item.prefix { $0 != "/" })
+        defer { sandbox.remove() }
+        let path = sandbox.path("home/Projetos/" + item)
+        stays(sandbox, copy, saying: "mudou", hooks: .init(didStart: { truncate(path, 1) }))
+        #expect(sandbox.exists("home/Projetos/" + item))
+    }
+
+    /// What arrives in the Trash is not what was checked: said so, never hidden.
+    @Test func aDoubtfulMoveIsNotCalledAFailure() throws {
+        let (sandbox, copy) = try setUp()
+        defer { sandbox.remove() }
+        let other = sandbox.path("home/Projetos/video.mov")
+        let throwAway = sandbox.throwAway
+        let removal = try sandbox.remover(trash: { url in
+            _ = try throwAway(url)
+            return URL(fileURLWithPath: other)
+        }).moveOriginalToTrash(copy)
+        #expect(removal.doubt != nil && removal.trashPath == nil)
+        #expect(try sandbox.history().last == .partial)
     }
 
     @Test func anotherFolderInItsPlaceStays() throws {
@@ -165,5 +297,14 @@ import Testing
             }.value
         }
         #expect(sandbox.exists("home/Projetos/filme") && sandbox.trashed.isEmpty)
+    }
+}
+
+private final class Switch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isOn: Bool {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }

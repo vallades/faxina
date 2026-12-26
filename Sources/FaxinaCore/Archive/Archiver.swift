@@ -66,7 +66,8 @@ public struct Archiver: Sendable {
     /// stays in a folder whose name says it is not finished. Nothing is ever removed:
     /// neither the original nor what an interrupted copy leaves on the disk.
     ///
-    /// Throws `ArchiveError`, or `CancellationError` when the task is cancelled.
+    /// Throws `ArchiveError`. When the task is cancelled, `ArchiveError.stopped` if there is
+    /// something on the disk, and `CancellationError` if nothing was written.
     public func copy(
         _ confirmed: ArchiveReview, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
     ) throws -> ArchiveCopy {
@@ -98,9 +99,12 @@ public struct Archiver: Sendable {
             try history.append(entry)
         }
 
+        var hasWritten = false
         do {
             let made = try Remover.withoutDownloads {
-                try ArchiveFile.leavingAccessDates { try copy(review, id: id, startedAt: startedAt, progress) }
+                try ArchiveFile.leavingAccessDates {
+                    try copy(review, id: id, startedAt: startedAt, didWrite: { hasWritten = true }, progress)
+                }
             }
             var finished = ArchiveCopy(
                 id: id, review: review, startedAt: startedAt, finishedAt: Date(),
@@ -111,7 +115,8 @@ public struct Archiver: Sendable {
             return finished
         } catch let error as CancellationError {
             try? end(.failed, "Cópia cancelada. O original não foi tocado.")
-            throw error
+            guard hasWritten else { throw error }
+            throw ArchiveError.stopped(leftover: review.workFolder)
         } catch let unconfirmed as Unconfirmed {
             try? end(.failed, unconfirmed.message)
             throw ArchiveError.interrupted(unconfirmed.message, leftover: review.destination)
@@ -126,7 +131,8 @@ public struct Archiver: Sendable {
     }
 
     private func copy(
-        _ review: ArchiveReview, id: String, startedAt: Date, _ progress: @escaping @Sendable (ArchiveProgress) -> Void
+        _ review: ArchiveReview, id: String, startedAt: Date, didWrite: () -> Void,
+        _ progress: @escaping @Sendable (ArchiveProgress) -> Void
     ) throws -> (copied: ArchiveCopier.Copied, manifest: String) {
         let request = review.request
         let workName = request.name + ArchiveCheck.workSuffix
@@ -142,6 +148,7 @@ public struct Archiver: Sendable {
             if errno == EEXIST { throw ArchiveError.leftover(review.workFolder) }
             throw ArchiveError.refused("Não foi possível gravar no HD: \(SystemMessage.describe(errno: errno)).")
         }
+        didWrite()
         let work = openat(folder, workName, flags | O_NOFOLLOW)
         guard work >= 0 else { throw ArchiveCopier.disk(errno, workName) }
         defer { close(work) }
@@ -156,10 +163,10 @@ public struct Archiver: Sendable {
 
         hooks.willVerify()
         var done = review.size
-        try ArchiveCopier.verify(copied.items, in: work) { count, item in
+        try ArchiveCopier.verify(copied.items, in: work, progress: { count, item in
             done += count
             progress(ArchiveProgress(phase: .verifying, done: done, total: review.size * 2, item: item))
-        }
+        })
         try ArchiveCopier.compare(source, with: copied.items, stamps: copied.stamps, since: startedAt)
 
         let manifest = try writeManifest(

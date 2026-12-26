@@ -81,9 +81,9 @@ struct ArchiveRemovalQuestion: View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
                 title: "Mover o original para a Lixeira?",
-                subtitle: "Antes, a Faxina lê o HD inteiro de novo e compara com o original. Uma diferença basta para ele ficar.")
+                subtitle: "Antes, a Faxina lê a cópia inteira de novo no HD e compara com o original. Uma diferença basta para ele ficar.")
             VStack(alignment: .leading, spacing: 8) {
-                Text("Sai do Mac").font(.system(size: 12, weight: .semibold))
+                Text("Sai do lugar").font(.system(size: 12, weight: .semibold))
                 Text(DisplayText.path(copy.review.request.source)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                 Text(ArchiveText.content(copy.review)).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
             }

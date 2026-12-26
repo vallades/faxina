@@ -7,18 +7,24 @@ public struct ArchiveRemoval: Sendable, Equatable {
     public var trashPath: String?
     /// It is in the Trash, but the history could not say so.
     public var historyProblem: String?
+    /// It left its place, and what is in the Trash is not what was checked.
+    public var doubt: String?
 }
 
 /// Moves to the Trash an original whose copy is on an external disk.
 ///
 /// It trusts nothing from the time of the copy: the disk is read again from end to end,
 /// and the original is compared again. One difference anywhere and everything stays.
+/// Reading takes long, so how each thing was when it was read is kept, on both sides, and
+/// all of it is looked at once more right before the move.
 public struct ArchiveRemover: Sendable {
     struct Hooks: Sendable {
         /// After the disk was read, before the original is compared.
         var didVerify: @Sendable () -> Void = {}
         /// After everything was compared, right before the last look.
         var willMove: @Sendable () -> Void = {}
+        /// After the last look, when the history says it started.
+        var didStart: @Sendable () -> Void = {}
     }
 
     public let config: Config
@@ -44,7 +50,11 @@ public struct ArchiveRemover: Sendable {
     ) {
         self.config = config
         self.history = history
-        remover = Remover(trash: trash)
+        // Checking everything takes a while after the last question to the task.
+        remover = Remover(trash: { url in
+            try Task.checkCancellation()
+            return try trash(url)
+        })
         self.home = home
         self.inUse = inUse
         self.volume = volume
@@ -62,22 +72,15 @@ public struct ArchiveRemover: Sendable {
             throw ArchiveError.refused("O HD não guardou tudo, então o original fica.")
         }
         let startedAt = Date()
+        let item: ArchiveSource
         do {
-            try Remover.withoutDownloads { try ArchiveFile.leavingAccessDates { try check(copy, progress) } }
+            item = try Remover.withoutDownloads { try ArchiveFile.leavingAccessDates { try check(copy, progress) } }
         } catch let problem as ArchiveCopier.Problem {
             throw ArchiveError.refused(problem.message)
         } catch let error as RemoverError {
             throw ArchiveError.refused(ArchiveCheck.describe(error, source))
         } catch let error as GuardError {
             throw ArchiveError.refused(ArchiveCheck.describe(error, source))
-        }
-        hooks.willMove()
-        // Reading it all took a while: the last look, as close to the move as possible.
-        try checkPlace(source)
-        do {
-            _ = try manifest(of: copy, in: open(copy))
-        } catch let problem as ArchiveCopier.Problem {
-            throw ArchiveError.refused(problem.message)
         }
         try Task.checkCancellation()
 
@@ -90,21 +93,41 @@ public struct ArchiveRemover: Sendable {
             throw ArchiveError.refused("Não foi possível gravar o histórico, então o original fica: \(error.localizedDescription)")
         }
 
+        hooks.didStart()
+
         do {
-            let place = review.isFolder
-                ? try remover.moveToTrash(source, expecting: review.identity, changedAfter: startedAt)
-                : try moveFile(source, expecting: review.identity, changedAfter: startedAt)
+            // Before anything was read, by the dates of the disk of the original.
+            let limit = startedAt.addingTimeInterval(-item.dateStep)
+            let place = item.isFolder
+                ? try remover.moveToTrash(source, expecting: item.identity, changedAfter: limit)
+                : try moveFile(source, expecting: item.identity, changedAfter: limit)
             var removal = ArchiveRemoval(trashPath: place?.path)
             entry.date = Date()
             entry.outcome = .trashed
             entry.trashPath = place?.path
             do { try history.append(entry) } catch { removal.historyProblem = error.localizedDescription }
             return removal
+        } catch RemoverError.failed(_, let detail, partial: true) {
+            entry.date = Date()
+            entry.outcome = .partial
+            entry.detail = detail
+            var removal = ArchiveRemoval(doubt: detail)
+            do { try history.append(entry) } catch { removal.historyProblem = error.localizedDescription }
+            return removal
+        } catch let error as CancellationError {
+            entry.date = Date()
+            entry.outcome = .failed
+            entry.detail = "Cancelado. O original ficou."
+            try? history.append(entry)
+            throw error
         } catch {
             entry.date = Date()
             entry.outcome = .failed
-            if case RemoverError.failed(_, _, partial: true) = error { entry.outcome = .partial }
-            entry.detail = ArchiveCheck.describe(error, source)
+            if case RemoverError.failed(_, let detail, _) = error {
+                entry.detail = "O original não foi movido: \(detail)."
+            } else {
+                entry.detail = ArchiveCheck.describe(error, source)
+            }
             try? history.append(entry)
             throw ArchiveError.refused(entry.detail ?? "")
         }
@@ -120,21 +143,40 @@ public struct ArchiveRemover: Sendable {
 
     // MARK: - Looking again
 
-    private func check(_ copy: ArchiveCopy, _ progress: (ArchiveProgress) -> Void) throws {
+    /// Returns the original as it was before anything was read.
+    private func check(_ copy: ArchiveCopy, _ progress: (ArchiveProgress) -> Void) throws -> ArchiveSource {
         let review = copy.review
         try checkPlace(review.request.source)
         let item = try ArchiveSource(path: review.request.source)
-        guard item.identity == review.identity else { throw RemoverError.changed(item.path) }
+        // The date changes when someone just looks at it. The content is compared below.
+        guard item.identity.device == review.identity.device, item.identity.inode == review.identity.inode else {
+            throw RemoverError.changed(item.path)
+        }
 
         let folder = try open(copy)
-        let manifest = try manifest(of: copy, in: folder)
+        let written = try manifest(of: copy, in: folder)
         var done: Int64 = 0
-        try ArchiveCopier.verify(manifest.items, in: folder.descriptor) { count, item in
+        func advance(_ count: Int64, _ item: String) {
             done += count
-            progress(ArchiveProgress(phase: .verifying, done: done, total: review.size, item: item))
+            progress(ArchiveProgress(phase: .verifying, done: done, total: review.size * 2, item: item))
         }
+        var there: [String: ArchiveCopier.Look] = [:]
+        var here: [String: ArchiveCopier.Look] = [:]
+        try ArchiveCopier.verify(
+            written.items, in: folder.descriptor, isNew: false, saw: { there[$0] = $1 }, progress: advance)
         hooks.didVerify()
-        try ArchiveCopier.compare(item, with: manifest.items, stamps: copy.stamps, since: copy.startedAt)
+        try ArchiveCopier.compare(
+            item, with: written.items, stamps: copy.stamps, since: copy.startedAt, saw: { here[$0] = $1 },
+            progress: advance)
+
+        hooks.willMove()
+        // The last look, as close to the move as possible.
+        try checkPlace(item.path)
+        let again = try open(copy)
+        _ = try manifest(of: copy, in: again)
+        try ArchiveCopier.lookAgain(there, in: again.descriptor)
+        try ArchiveCopier.lookAgain(here, at: item, named: review.request.name)
+        return item
     }
 
     private func checkPlace(_ source: String) throws {

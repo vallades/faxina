@@ -82,8 +82,8 @@ public final class ArchiveModel {
         let request = ArchiveRequest(source: source.path, folder: folder.path, name: name)
         let run = start(.checking)
         do {
-            let archiver = archiver(try environment.applyConfig())
-            let task = Task.detached { try archiver.review(request) }
+            let engine = archiver(try environment.applyConfig())
+            let task = Task.detached { try engine.review(request) }
             stopWork = { task.cancel() }
             let review = try await task.value
             guard run == generation else { return }
@@ -97,19 +97,19 @@ public final class ArchiveModel {
     /// Copies what is in the question on screen. The engine checks it all again.
     public func confirm() async {
         guard case .confirming(let review) = phase else { return }
-        let archiver: Archiver
+        let engine: Archiver
         do {
-            archiver = self.archiver(try environment.applyConfig())
+            engine = archiver(try environment.applyConfig())
         } catch {
             return fail(error, back: .choosing)
         }
         _ = start(.copying(review))
         do {
-            let copy = try await work { try archiver.copy(review, progress: $0) }
+            let copy = try await work { try engine.copy(review, progress: $0) }
             phase = .copied(copy)
             errorMessage = copy.historyProblem.map { "A cópia está pronta, mas o histórico não pôde ser gravado: " + DisplayText.printable($0) }
-        } catch is CancellationError {
-            phase = .stopped(review, reason: nil, leftover: review.workFolder)
+        } catch ArchiveError.stopped(let leftover) {
+            phase = .stopped(review, reason: nil, leftover: leftover)
         } catch ArchiveError.interrupted(let reason, let leftover) {
             phase = .stopped(review, reason: DisplayText.printable(reason), leftover: leftover)
         } catch {
@@ -144,7 +144,11 @@ public final class ArchiveModel {
         do {
             let removal = try await work { try remover.moveOriginalToTrash(copy, progress: $0) }
             phase = .removed(copy, removal)
-            errorMessage = removal.historyProblem.map { "O original está na Lixeira, mas o histórico não pôde ser gravado: " + DisplayText.printable($0) }
+            if let doubt = removal.doubt {
+                errorMessage = "O original saiu do lugar, mas " + DisplayText.printable(doubt) + "."
+            } else if let problem = removal.historyProblem {
+                errorMessage = "O original está na Lixeira, mas o histórico não pôde ser gravado: " + DisplayText.printable(problem)
+            }
             onMoved(copy.review.request.source)
         } catch is CancellationError {
             phase = .copied(copy)

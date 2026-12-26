@@ -54,6 +54,8 @@ public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
     case leftover(String)
     /// Stopped halfway. The original is as it was, and what was copied is still at `leftover`.
     case interrupted(String, leftover: String)
+    /// The same, because it was asked to stop.
+    case stopped(leftover: String)
 
     public var errorDescription: String? {
         switch self {
@@ -62,6 +64,7 @@ public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
         case .leftover(let path):
             "Uma cópia que não terminou ainda está no HD: \(DisplayText.printable((path as NSString).lastPathComponent))."
         case .interrupted(let detail, _): detail
+        case .stopped: "A cópia parou a pedido."
         }
     }
 }

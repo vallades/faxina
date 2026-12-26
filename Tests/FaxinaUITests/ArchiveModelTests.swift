@@ -6,7 +6,8 @@ import Testing
 
 extension Sandbox {
     /// A folder that poses as the external disk.
-    fileprivate func archive(unmounted: Flag = Flag(), protecting: Flag = Flag()) throws -> AppEnvironment {
+    /// `gate` stops whoever asks about the disk.
+    fileprivate func archive(unmounted: Flag = Flag(), protecting: Flag = Flag(), gate: Gate? = nil) throws -> AppEnvironment {
         try file("home/Projetos/filme/cena.mov", String(repeating: "a", count: 3_000_000))
         try file("home/Projetos/filme/roteiro.txt")
         try FileManager.default.createDirectory(at: url("hd"), withIntermediateDirectories: true)
@@ -21,7 +22,10 @@ extension Sandbox {
             if protecting.isOn { config.protectedPaths = [home] }
             return config
         }
-        environment.archiveVolume = { _ in unmounted.isOn ? nil : disk }
+        environment.archiveVolume = { _ in
+            gate?.pass()
+            return unmounted.isOn ? nil : disk
+        }
         return environment
     }
 }
@@ -33,6 +37,27 @@ private final class Flag: @unchecked Sendable {
         get { lock.withLock { value } }
         set { lock.withLock { value = newValue } }
     }
+}
+
+/// Holds one passage until told to go on, so that a test acts at a known moment.
+private final class Gate: @unchecked Sendable {
+    private let stopsAt: Int
+    private let lock = NSLock()
+    private let opened = DispatchSemaphore(value: 0)
+    private var count = 0
+    var isWaiting: Bool { lock.withLock { count >= stopsAt } }
+
+    init(stopsAt: Int) { self.stopsAt = stopsAt }
+
+    func pass() {
+        let stops = lock.withLock {
+            count += 1
+            return count == stopsAt
+        }
+        if stops { opened.wait() }
+    }
+
+    func open() { opened.signal() }
 }
 
 @MainActor @Suite struct ArchiveModelTests {
@@ -131,6 +156,46 @@ private final class Flag: @unchecked Sendable {
         model.isBlocked = { true }
         await model.confirmRemoval()
         #expect(model.errorMessage == FileMoveModel.blockedMessage && box.exists("home/Projetos/filme"))
+    }
+
+    /// The disk is asked about while checking, again before writing, when it is opened and
+    /// after everything was written.
+    @Test(arguments: [(2, false), (4, true)]) func stoppingShowsOnlyWhatIsThere(moment: Int, isThere: Bool) async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let gate = Gate(stopsAt: moment)
+        let model = chosen(box, try box.archive(gate: gate))
+        await model.review()
+        guard case .confirming(let review) = model.phase else { return #expect(Bool(false)) }
+        let copying = Task { await model.confirm() }
+        while !gate.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        model.stop()
+        gate.open()
+        await copying.value
+        #expect(model.phase == (isThere ? .stopped(review, reason: nil, leftover: review.workFolder) : .choosing))
+        #expect(box.exists("hd/filme.copiando") == isThere && !box.exists("hd/filme"))
+        #expect(box.exists("home/Projetos/filme/cena.mov") && model.errorMessage == nil)
+    }
+
+    /// It is not where it was, so the screen cannot say that it is.
+    @Test func aDoubtfulMoveSaysToLookInTheTrash() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        var environment = try box.archive()
+        let (throwAway, other) = (environment.trash, box.url("hd"))
+        environment.trash = { url in
+            _ = try throwAway(url)
+            return other
+        }
+        let model = chosen(box, environment)
+        var gone = 0
+        model.onMoved = { _ in gone += 1 }
+        await model.review()
+        await model.confirm()
+        model.askRemoval()
+        await model.confirmRemoval()
+        guard case .removed(_, let removal) = model.phase else { return #expect(Bool(false)) }
+        #expect(removal.doubt != nil && gone == 1 && model.errorMessage?.contains("saiu do lugar") == true)
     }
 
     @Test func aRepeatedNameGoesBackToTheChoice() async throws {
