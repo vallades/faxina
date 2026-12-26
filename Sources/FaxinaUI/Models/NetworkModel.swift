@@ -51,7 +51,8 @@ public final class NetworkModel {
     static let historyLimit = 60
 
     private let source: MonitorSource
-    private let loop = SharedLoop()
+    private let totalLoop = SharedLoop()
+    private let appsLoop = SharedLoop()
     private var earlier: (total: NetworkTotal, at: ContinuousClock.Instant)?
     /// Goes on for some seconds after everyone left: whoever comes back waits for the same one.
     private var question: Task<[NetworkFlow]?, Never>?
@@ -62,12 +63,11 @@ public final class NetworkModel {
 
     /// Keeps the numbers current until the task that called it is cancelled.
     func watch() async {
-        await loop.join { [weak self] in
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self?.runTotal() }
-                group.addTask { await self?.runApps() }
-            }
-        }
+        totalLoop.enter { [weak self] in await self?.runTotal() }
+        appsLoop.enter { [weak self] in await self?.runApps() }
+        await SharedLoop.untilCancelled()
+        appsLoop.leave()
+        totalLoop.leave()
     }
 
     private func runTotal() async {
