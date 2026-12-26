@@ -13,7 +13,19 @@ struct CleanupView: View {
                 ErrorBanner(message: DisplayText.printable(message)) { model.errorMessage = nil }
                     .padding([.horizontal, .top], 24)
             }
+            switch model.phase {
+            case .idle, .results: SuggestionCard(model: model, canReview: state.settings.settings?.roots.isEmpty == false)
+                .padding([.horizontal, .top], 24)
+            default: EmptyView()
+            }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .whileVisible {
+            // An assistant may finish a plan while this screen is in sight.
+            while !Task.isCancelled {
+                await model.readSuggestion()
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
         // A real sheet: the whole window behind it, sidebar included, is out of
         // reach of the mouse and the keyboard.

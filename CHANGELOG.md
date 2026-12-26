@@ -5,7 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
-- **Assistentes**, desligado até você ligar: `faxina mcp` deixa um assistente como o Claude procurar projetos parados e montar um plano. Ele não tem como remover nada: quem confere e aplica é você. Recebe os caminhos sem o seu nome de usuário, tipos, tamanhos e o espaço em disco, e só das pastas que você já escolheu.
+- **Assistentes**, desligado até você ligar em Ajustes: um assistente como o Claude procura projetos parados e monta um plano, que aparece em Projetos parados para você rever. Ele não tem como remover nada: quem confere e aplica é você, no app ou no Terminal. Recebe os caminhos sem o seu nome de usuário, tipos, tamanhos e o espaço em disco, e só das pastas que você já escolheu.
 - Arquivar ganha a lista **Já arquivados**: mostra o que foi para cada HD, confere de novo se o que está lá continua igual e deixa remover o original depois. Uma cópia interrompida **continua de onde parou**: a Faxina completa o que faltou e nunca escreve por cima de um conteúdo diferente do original. Tirar da lista não mexe no HD.
 - Tela **Arquivar**: leva um arquivo ou uma pasta para um HD externo, lê tudo de volta e compara com o original. Só depois, com outra confirmação e uma nova leitura do HD, o original vai para a Lixeira. Uma diferença basta para ele ficar. Não sobrescreve nem apaga nada no HD, grava ao lado da cópia uma lista para conferir no futuro e avisa antes o que o formato do disco não guarda.
 - Tela **Atualizações**: mostra quais apps têm versão nova e de onde ela vem: App Store, feed do próprio app ou Homebrew. Só usa a internet quando você clica em Procurar, e diz antes quem será consultado. Não baixa nem instala nada.
@@ -48,6 +48,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Licença MIT, documentação, protótipo das telas, CI e modelos de contribuição.
 
 ### Alterado
+- O app traz a linha de comando dentro dele, em `Faxina.app/Contents/Helpers/faxina`.
 - **Desinstalar** e **Atualizações** dizem quando faltam apps porque a pasta Aplicativos está protegida nos Ajustes.
 - O total de arquivos grandes conta uma vez só o espaço que as cópias dividem.
 - Quando o Spotlight está lendo uma pasta ou um arquivo, a recusa pede para esperar, em vez de fechar o programa.

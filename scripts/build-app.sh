@@ -7,16 +7,24 @@ cd "$(dirname "$0")/.."
 
 flags=(-c release --arch arm64 --arch x86_64)
 swift build "${flags[@]}" --product FaxinaApp
+swift build "${flags[@]}" --product faxina
 products="$(swift build "${flags[@]}" --show-bin-path)"
 
 # Files are replaced, never removed first.
 app=dist/Faxina.app
 contents="$app/Contents"
-mkdir -p "$contents/MacOS" "$contents/Resources" .build/icon
+mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources" .build/icon
 
 # A rename: writing over the file could kill an app that is running from it.
+# Without the local symbols, which hold the folders of whoever compiled it.
 cp -f "$products/FaxinaApp" .build/Faxina.new
+strip -x .build/Faxina.new
 mv -f .build/Faxina.new "$contents/MacOS/Faxina"
+# The command line. Not in MacOS: most disks take `faxina` and `Faxina` for the same name.
+cp -f "$products/faxina" .build/faxina-cli.new
+strip -x .build/faxina-cli.new
+codesign --force --sign "${FAXINA_SIGN_IDENTITY:--}" --identifier app.faxina.mac.cli .build/faxina-cli.new
+mv -f .build/faxina-cli.new "$contents/Helpers/faxina"
 cp -f scripts/Info.plist "$contents/Info.plist"
 for bundle in Faxina_FaxinaCore.bundle Faxina_FaxinaUI.bundle; do
     mkdir -p "$contents/Resources/$bundle"

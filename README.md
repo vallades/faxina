@@ -10,7 +10,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Mudanças](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Em teste.** As telas até a etapa 7 do [roadmap](ROADMAP.md) já funcionam, mas ainda estão sendo conferidas em uso real, e não há instalador: compile a partir do código. **Nada é removido sem a sua confirmação.** As imagens desta página são do **protótipo de design**, com dados inventados: o app segue o mesmo desenho, com diferenças.
+> **Em teste.** As telas do [roadmap](ROADMAP.md) já funcionam, mas ainda estão sendo conferidas em uso real, e não há instalador: compile a partir do código. **Nada é removido sem a sua confirmação.** As imagens desta página são do **protótipo de design**, com dados inventados: o app segue o mesmo desenho, com diferenças.
 
 ![Início: uso do disco por categoria e verificação inteligente](docs/imagens/inicio.webp)
 
@@ -31,11 +31,10 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto |
 | Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto |
 | Arquivar em HD externo: copia, confere e só então, com outra confirmação, tira o original | ✅ pronto |
-| Assistentes (opcional): servidor MCP que só lê e monta planos; aplicar continua com você | 🚧 pelo Terminal |
+| Assistentes (opcional): servidor MCP que só lê e monta planos; aplicar continua com você | ✅ pronto |
 
 ## Para onde vai
 
-- **Assistentes:** rever no app o plano que um assistente montou.
 - **Instalador** para quem não compila.
 
 A ordem de construção está no [roadmap](ROADMAP.md).

@@ -14,7 +14,8 @@ struct CleanupStartView: View {
                 subtitle: "Encontra pastas de dependências e de build em projetos parados. "
                     + "Verificar só lê: nada é removido sem a sua confirmação.")
             Spacer(minLength: 0)
-            Art(name: .broom, side: 140)
+            // The smallest window also has to fit the card of a plan above this.
+            Art(name: .broom, side: state.cleanup.suggestion == nil ? 140 : 80)
             folders
             Spacer(minLength: 0)
             RoundButton(title: "Verificar") {

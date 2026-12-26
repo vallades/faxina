@@ -62,6 +62,11 @@ import Testing
         let saved = try box.plans.load(id: id)
         let original = try box.plans.load(id: source)
         #expect(saved.origin == Plan.assistantOrigin)
+        #expect(try box.suggestions.current() == id)
+        #expect(built["para_aplicar"]?.text?.contains("Projetos parados") == true)
+        try box.suggestions.dismiss(id)
+        let later = try await box.call(.show, ["plano": .string(id)])
+        #expect(later["para_aplicar"]?.text?.contains("Projetos parados") == false)
         // Exactly as the scan saw it, date included: what changed since then stays.
         #expect(saved.createdAt == original.createdAt)
         #expect(saved.candidates == original.candidates.filter { $0.path.contains("/loja/") })
@@ -351,7 +356,7 @@ import Testing
 
         let broken = Toolbox(
             config: { throw ConfigError.fileNotFound(box.url("config.json").path) }, plans: box.plans,
-            assistants: box.assistants, space: { nil }, home: box.home)
+            assistants: box.assistants, suggestions: box.suggestions, space: { nil }, home: box.home)
         await #expect(throws: ToolboxError("A configuração da Faxina tem um problema. A pessoa pode ver qual é com: faxina config")) {
             try await broken.run(.search, [:], progress: {})
         }

@@ -27,6 +27,10 @@ public final class CleanupModel {
     private var suggested: Set<String> = []
     /// What is chosen is not what came chosen.
     var isEdited: Bool { selection != suggested }
+    /// The plan that an assistant put together, waiting to be reviewed.
+    public private(set) var suggestion: Suggestion?
+    /// What is chosen came from it, and not from the search alone.
+    public private(set) var followed: Followed?
     /// The last thing the engine said it was doing, in Portuguese.
     public private(set) var progress = ""
     public var errorMessage: String?
@@ -63,10 +67,13 @@ public final class CleanupModel {
 
     public func scan() async { await scan(keepsPlan: true) }
 
-    func scan(keepsPlan: Bool) async {
-        guard !isCleaning else { return }
+    /// Whether what is found is on screen: another search may have taken its place.
+    @discardableResult
+    func scan(keepsPlan: Bool) async -> Bool {
+        guard !isCleaning else { return false }
         search?.cancel()
         let run = start(.scanning)
+        followed = nil
         do {
             let config = try environment.scanConfig()
             try ConfigStore.validate(config)
@@ -74,20 +81,114 @@ public final class CleanupModel {
             let task = Task.detached { try await DependencyScanner(config: config).scan(progress: report) }
             search = task
             let plan = try await task.value
-            guard run == generation else { return }
+            guard run == generation else { return false }
             suggested = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
             selection = suggested
             phase = .results(plan)
-            guard keepsPlan else { return }
+            guard keepsPlan else { return true }
             // As the command line does, so that `faxina show` can read it.
             do {
                 try environment.plans.save(plan)
             } catch {
                 errorMessage = message(for: error)
             }
+            return true
         } catch {
-            guard run == generation else { return }
+            guard run == generation else { return false }
             phase = .idle
+            errorMessage = message(for: error)
+            return false
+        }
+    }
+
+    // MARK: - What an assistant suggests
+
+    /// What is told of the plan before a new search: nothing written by the assistant.
+    public struct Suggestion: Equatable, Sendable {
+        let id: String
+        let count: Int
+        let size: Int64
+    }
+
+    public struct Followed: Equatable, Sendable {
+        let id: String
+        let marked: Int
+        /// In the plan, but not found again as they were.
+        let gone: Int
+    }
+
+    /// Read again only when the file changes: this is asked every few seconds.
+    private struct Known: Sendable {
+        var id: String
+        var changed: timespec
+        var plan: Plan
+    }
+    private var known: Known?
+    private var dismissals = 0
+
+    func readSuggestion() async {
+        let environment = environment
+        let last = known
+        let before = dismissals
+        let (found, suggestion) = await Task.detached { () -> (Known?, Suggestion?) in
+            guard let found = Self.suggested(environment, last) else { return (nil, nil) }
+            // Not worth telling once nothing is left.
+            let left = found.plan.candidates.filter { item in
+                var info = stat()
+                return lstat(item.path, &info) == 0
+            }
+            guard !left.isEmpty else { return (found, nil) }
+            return (found, Suggestion(id: found.id, count: left.count, size: left.map(\.realSize).cappedSum))
+        }.value
+        known = found
+        // Dismissed while this was being read.
+        guard before == dismissals else { return }
+        if suggestion != self.suggestion { self.suggestion = suggestion }
+    }
+
+    /// `nil` when assistants are off.
+    private nonisolated static func suggested(_ environment: AppEnvironment, _ known: Known?) -> Known? {
+        guard (try? environment.assistants.isEnabled()) == true, let id = (try? environment.suggestions.current()) ?? nil
+        else { return nil }
+        var info = stat()
+        _ = lstat(environment.plans.directory.appendingPathComponent(id + ".json").path, &info)
+        let changed = info.st_ctimespec
+        if let known, known.id == id, known.changed.tv_sec == changed.tv_sec, known.changed.tv_nsec == changed.tv_nsec {
+            return known
+        }
+        guard var plan = try? environment.plans.load(id: id), plan.origin == Plan.assistantOrigin else { return nil }
+        var seen = Set<String>()
+        plan.candidates.removeAll { !seen.insert($0.path).inserted }
+        return Known(id: id, changed: changed, plan: plan)
+    }
+
+    /// Searches again, and only then chooses what is both in the plan and found now: the plan
+    /// is a file, and never adds anything to the list.
+    public func followSuggestion() async {
+        guard !isCleaning, let suggestion else { return }
+        let environment = environment
+        let before = generation
+        let plan = await Task.detached { Self.suggested(environment, nil)?.plan }.value
+        // Something else began meanwhile.
+        guard generation == before else { return }
+        guard let plan, plan.id == suggestion.id else { return await readSuggestion() }
+        // The choice only changes along with the list it is about.
+        guard await scan(keepsPlan: true), case .results(let found) = phase else { return }
+        let planned = Dictionary(plan.candidates.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let marked = found.candidates.filter {
+            planned[$0.path]?.ruleID == $0.ruleID && planned[$0.path]?.identity == $0.identity
+        }
+        selection = Set(marked.map(\.path))
+        followed = Followed(id: plan.id, marked: marked.count, gone: plan.candidates.count - marked.count)
+    }
+
+    public func dismissSuggestion() {
+        guard let suggestion else { return }
+        do {
+            try environment.suggestions.dismiss(suggestion.id)
+            dismissals += 1
+            self.suggestion = nil
+        } catch {
             errorMessage = message(for: error)
         }
     }
@@ -173,6 +274,9 @@ public final class CleanupModel {
         do {
             let results = try await applier.apply(review, progress: reporter(run))
             phase = .done(plan, review, results, stoppedEarly: false)
+            if let followed, results.contains(where: \.outcome.didRemove) {
+                try? environment.suggestions.dismiss(followed.id)
+            }
             if results.contains(where: \.outcome.didRemove) { onCleaned() }
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
@@ -221,6 +325,7 @@ public final class CleanupModel {
         applier = nil
         selection = []
         suggested = []
+        followed = nil
     }
 
     private func start(_ next: Phase) -> Int {

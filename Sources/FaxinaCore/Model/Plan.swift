@@ -110,3 +110,13 @@ public struct Plan: Codable, Sendable, Identifiable, Equatable {
         self.origin = origin
     }
 }
+
+extension Sequence<Int64> {
+    /// Of sizes read from a file that anyone may have changed.
+    public var cappedSum: Int64 {
+        reduce(0) { sum, size in
+            let (next, isTooLarge) = sum.addingReportingOverflow(Swift.max(size, 0))
+            return isTooLarge ? .max : next
+        }
+    }
+}
