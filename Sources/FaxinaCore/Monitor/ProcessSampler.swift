@@ -26,10 +26,13 @@ public struct ProcessReading: Sendable, Equatable {
     /// In the units of `mach_absolute_time`.
     public var time: UInt64
     public var processes: [ProcessUse]
+    /// How many readings came before it, one after the other.
+    public var number: Int
 
-    public init(time: UInt64, processes: [ProcessUse]) {
+    public init(time: UInt64, processes: [ProcessUse], number: Int = 0) {
         self.time = time
         self.processes = processes
+        self.number = number
     }
 }
 
@@ -49,9 +52,30 @@ public struct AppUse: Sendable, Equatable, Identifiable {
 /// Who uses memory, processor and energy. macOS only answers about the processes of the
 /// person using Faxina: those of the system and of other people are not here.
 public enum ProcessSampler {
-    public static func read() -> ProcessReading {
+    /// The path of a process is half of the work, and is taken from the `earlier` reading. Not of
+    /// one that was starting then: it could still have been about to become another program.
+    /// An older one may also do it, so each path is asked again every `renewal` readings.
+    public static func read(after earlier: ProcessReading? = nil) -> ProcessReading {
         let time = mach_absolute_time()
-        return ProcessReading(time: time, processes: pids().compactMap(use))
+        let known = earlier.map(settled) ?? [:]
+        let number = (earlier?.number ?? -1) + 1
+        let processes = pids().compactMap { pid in
+            use(pid, known: Int(pid) % renewal == number % renewal ? nil : known[pid])
+        }
+        return ProcessReading(time: time, processes: processes, number: number)
+    }
+
+    /// A few at a time, so that no reading costs more than the others.
+    static let renewal = 16
+
+    /// Those that had been running for some seconds.
+    static func settled(in reading: ProcessReading) -> [Int32: ProcessUse] {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        let limit = 10_000_000_000 * UInt64(max(base.denom, 1)) / UInt64(max(base.numer, 1))
+        return Dictionary(
+            reading.processes.filter { reading.time > $0.startedAt && reading.time - $0.startedAt > limit }
+                .map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// `nil` when the process ended or is not the person's.
@@ -69,8 +93,14 @@ public enum ProcessSampler {
         let elapsed = earlier.map { reading.time > $0.time ? reading.time - $0.time : 0 } ?? 0
         var found: [String: AppUse] = [:]
         var spent: [String: UInt64] = [:]
+        // Dozens of processes of an app run the same program.
+        var owners: [String: Owner] = [:]
         for process in reading.processes {
-            let owner = owner(of: process.pid, path: process.path, openApps: openApps, openPaths: openPaths)
+            let isOpen = openApps[process.pid] != nil
+            let owner =
+                (isOpen ? nil : owners[process.path])
+                ?? owner(of: process.pid, path: process.path, openApps: openApps, openPaths: openPaths)
+            if !isOpen { owners[process.path] = owner }
             let id = owner.id
             var app =
                 found[id]
@@ -157,8 +187,10 @@ public enum ProcessSampler {
         return status == 0 ? usage : nil
     }
 
-    private static func use(_ pid: Int32) -> ProcessUse? {
-        guard let usage = usage(pid), let path = path(of: pid) else { return nil }
+    private static func use(_ pid: Int32, known: ProcessUse?) -> ProcessUse? {
+        guard let usage = usage(pid) else { return nil }
+        let same = known.flatMap { $0.startedAt == usage.ri_proc_start_abstime ? $0.path : nil }
+        guard let path = same ?? path(of: pid) else { return nil }
         return ProcessUse(
             pid: pid, startedAt: usage.ri_proc_start_abstime, path: path,
             memory: Int64(clamping: usage.ri_phys_footprint),

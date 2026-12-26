@@ -70,6 +70,11 @@ public final class NetworkModel {
         totalLoop.leave()
     }
 
+    /// Without asking about each app, which takes another program.
+    func watchTotal() async {
+        await totalLoop.join { [weak self] in await self?.runTotal() }
+    }
+
     private func runTotal() async {
         // What was read before the screen went away is not from now.
         earlier = nil
@@ -93,7 +98,7 @@ public final class NetworkModel {
 
     func readTotal() async {
         let read = source.networkTotal
-        let found = await Task.detached { read() }.value
+        let found = await waiting(for: read)
         guard !Task.isCancelled else { return }
         let now = ContinuousClock.now
         defer { earlier = found.map { ($0, now) } }
@@ -108,7 +113,10 @@ public final class NetworkModel {
         hasReadTotal = true
         let elapsed = (now - earlier.at) / .seconds(1)
         guard elapsed > 0 else { return }
-        let change = found.change(since: earlier.total)
+        guard let change = found.change(since: earlier.total) else {
+            rate = nil
+            return
+        }
         let rate = Amount(received: Double(change.received) / elapsed, sent: Double(change.sent) / elapsed)
         self.rate = rate
         history = (history + [rate]).suffix(Self.historyLimit)

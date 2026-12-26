@@ -84,7 +84,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 Pode andar em paralelo com as etapas 3 e 4.
 
 - [x] Coletor de memória, CPU, disco, energia, rede e bateria
-- [ ] Painel na barra de menus com quatro abas
+- [x] Painel na barra de menus com quatro abas
 - [x] Encerrar um app pesado, com confirmação
 - [x] Histórico de bateria e disco guardado só no próprio Mac
 

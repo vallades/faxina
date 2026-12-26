@@ -41,11 +41,17 @@ enum ProcessRunner {
         process.standardInput = input ?? FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = errors
+        var isInputOpen = input != nil
+        func endInput() {
+            guard isInputOpen else { return }
+            isInputOpen = false
+            try? input?.fileHandleForWriting.close()
+        }
         defer {
             try? output.fileHandleForReading.close()
             try? errors.fileHandleForReading.close()
             try? input?.fileHandleForReading.close()
-            try? input?.fileHandleForWriting.close()
+            endInput()
         }
         try process.run()
         try? output.fileHandleForWriting.close()
@@ -53,6 +59,16 @@ enum ProcessRunner {
         // The programs it starts are in its group, when it has one of its own.
         let pid = process.processIdentifier
         let everyone = getpgid(pid) == pid ? -pid : pid
+
+        func end() {
+            if grace > 0 {
+                kill(everyone, SIGTERM)
+                let limit = Date().addingTimeInterval(grace)
+                while process.isRunning, Date() < limit { usleep(50_000) }
+            }
+            if process.isRunning || everyone < 0 { kill(everyone, SIGKILL) }
+            process.waitUntilExit()
+        }
 
         // Both pipes are drained together so that neither can fill up and stall
         // the program.
@@ -65,13 +81,7 @@ enum ProcessRunner {
         while descriptors.contains(where: { $0.fd >= 0 }) {
             let remaining = deadline.timeIntervalSinceNow
             if remaining <= 0 {
-                if grace > 0 {
-                    kill(everyone, SIGTERM)
-                    let limit = Date().addingTimeInterval(grace)
-                    while process.isRunning, Date() < limit { usleep(50_000) }
-                }
-                if process.isRunning || everyone < 0 { kill(everyone, SIGKILL) }
-                process.waitUntilExit()
+                end()
                 throw Failure.timedOut
             }
             // Looked at before: whatever it wrote is already there to be read.
@@ -93,6 +103,15 @@ enum ProcessRunner {
                     descriptors[index].fd = -1
                 }
             }
+        }
+        // It may close its outputs and go on.
+        endInput()
+        while process.isRunning {
+            if deadline.timeIntervalSinceNow <= 0 {
+                end()
+                throw Failure.timedOut
+            }
+            usleep(1000)
         }
         process.waitUntilExit()
         guard process.terminationReason == .exit else {

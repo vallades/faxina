@@ -18,7 +18,10 @@ public final class MonitorModel {
     /// The last ones, oldest first.
     private(set) var cpuHistory: [Double] = []
     private(set) var apps: [AppUse] = []
-    /// Twice, so that whatever is still missing is what macOS does not say.
+    /// The memory and the processor. Twice, so that whatever is still missing is what macOS
+    /// does not say.
+    private(set) var hasReadTotals = false
+    /// The same for the apps.
     private(set) var hasRead = false
     /// Apps asked to close that are still open.
     private(set) var closing: Set<AppUse.ID> = []
@@ -35,6 +38,10 @@ public final class MonitorModel {
     private let source: MonitorSource
     private var openApps: [String: [OpenApp]] = [:]
     private let loop = SharedLoop()
+    /// How many of those looking want the apps too.
+    private var appWatchers = 0
+    /// Readings since someone began to look.
+    private var readings = 0
     private var earlier: ProcessReading?
     private var earlierTicks: CPUTicks?
     /// Asked to close, and still open when the message said so.
@@ -48,6 +55,15 @@ public final class MonitorModel {
     /// Keeps the numbers current until the task that called it is cancelled. Several
     /// screens may watch: the readings are the same.
     func watch() async {
+        appWatchers += 1
+        // Whoever was looking only at the totals does not make the apps wait.
+        if appWatchers == 1 { loop.restart() }
+        await watchTotals()
+        appWatchers -= 1
+    }
+
+    /// Only the memory and the processor, without looking at each process.
+    func watchTotals() async {
         await loop.join { [weak self] in await self?.run() }
     }
 
@@ -56,42 +72,49 @@ public final class MonitorModel {
         earlier = nil
         earlierTicks = nil
         cpuHistory = []
+        readings = 0
         while !Task.isCancelled {
-            let isFirst = earlier == nil
-            await read()
+            let isFirst = readings == 0
+            await read(withApps: appWatchers > 0)
             try? await Task.sleep(for: isFirst ? firstInterval : interval)
         }
     }
 
-    func read() async {
+    func read(withApps: Bool = true) async {
         let source = source
-        let open = source.openApps()
+        let open = withApps ? source.openApps() : []
         let paths = Dictionary(open.map { ($0.pid, $0.path) }, uniquingKeysWith: { first, _ in first })
         let (since, sinceTicks, removals) = (earlier, earlierTicks, removals)
-        if let stuck, Self.targets(of: stuck, in: open).isEmpty {
+        if withApps, let stuck, Self.targets(of: stuck, in: open).isEmpty {
             self.stuck = nil
             errorMessage = nil
         }
-        // A long search elsewhere must not hold the numbers back.
         let found = await waiting {
-            let processes = source.processes()
+            let processes = withApps ? source.processes(since) : nil
             let ticks = source.cpu()
             return (
-                processes, ticks, source.memory(), ProcessSampler.apps(in: processes, since: since, openApps: paths)
+                processes, ticks, source.memory(),
+                processes.map { ProcessSampler.apps(in: $0, since: since, openApps: paths) }
             )
         }
         guard !Task.isCancelled else { return }
+        let isFirst = readings == 0
+        readings += 1
         earlier = found.0
         earlierTicks = found.1
         memory = found.2
+        // Back on screen, what was there is better than nothing.
+        if !isFirst || !hasReadTotals {
+            cpu = sinceTicks.flatMap { found.1?.use(since: $0) }
+            if let cpu { cpuHistory = (cpuHistory + [cpu]).suffix(Self.historyLimit) }
+            if !isFirst { hasReadTotals = true }
+        }
         // An app closed meanwhile would come back to the list.
-        guard removals == self.removals else { return }
+        guard let read = found.3, removals == self.removals else { return }
         // Back on screen, what was there is better than rows without processor and energy.
         guard since != nil || !hasRead else { return }
-        apps = found.3
+        apps = read
         openApps = Dictionary(grouping: open, by: \.path)
-        cpu = sinceTicks.flatMap { found.1?.use(since: $0) }
-        if let cpu { cpuHistory = (cpuHistory + [cpu]).suffix(Self.historyLimit) }
         if since != nil { hasRead = true }
     }
 

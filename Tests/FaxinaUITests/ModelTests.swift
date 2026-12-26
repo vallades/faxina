@@ -101,7 +101,7 @@ struct Sandbox: Sendable {
             applications: url("Applications"), toolFolders: [url("bin").path], space: { DiskSpace(total: 100_000_000, free: 40_000_000) },
             // Never the real ones.
             isRunning: { _ in false }, quit: { _ in },
-            monitor: .none,
+            monitor: .none, menuBar: MenuBarPreference(load: { true }, save: { _ in }),
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }

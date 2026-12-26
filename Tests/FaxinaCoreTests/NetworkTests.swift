@@ -40,6 +40,7 @@ import Testing
             "en9": Count(received: 5000, sent: 5000, packets: 50),
         ])
         #expect(after.change(since: before) == Count(received: 50, sent: 20, packets: 3))
+        #expect(after.change(since: NetworkTotal(interfaces: [:])) == nil)
         #expect(after.all == Count(received: 5153, sent: 5031, packets: 59))
     }
 
@@ -53,6 +54,31 @@ import Testing
         }
         #expect(try read(open: false) == 0)
         #expect(throws: ProcessRunner.Failure.self) { try read(open: true) }
+    }
+
+    /// The deadline is also for one that closes its outputs and goes on.
+    @Test func theDeadlineCountsAfterTheOutputsClose() {
+        let start = Date()
+        #expect(throws: ProcessRunner.Failure.self) {
+            try ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "exec >&- 2>&-; sleep 60"],
+                environment: ["PATH": "/bin:/usr/bin"], timeout: 0.5)
+        }
+        #expect(Date().timeIntervalSince(start) < 50)
+    }
+
+    /// It is asked to end first, and has time to put away what it has in hand.
+    @Test func whoClosedItsOutputsIsAlsoAskedToEnd() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = "trap 'echo x > asked; exit 0' TERM; exec >&- 2>&-; while :; do sleep 0.1; done"
+        #expect(throws: ProcessRunner.Failure.self) {
+            try ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script],
+                environment: ["PATH": "/bin:/usr/bin"], directory: folder, timeout: 2, grace: 60)
+        }
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("asked").path))
     }
 
     @Test func aProcessWithoutAFileGoesByItsShortName() {

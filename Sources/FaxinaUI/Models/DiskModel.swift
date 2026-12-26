@@ -40,7 +40,8 @@ public final class DiskModel {
     func readSpace() async {
         let read = environment.space
         let found = await Task.detached { read() }.value
-        space = found
+        // Nothing to draw again when nothing changed.
+        if found != space { space = found }
     }
 
     public func scan() async {
