@@ -30,7 +30,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Measure/` | tamanho real no APFS | pronto |
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
-| `Monitor/` | memória, CPU e energia de agora | em andamento: faltam bateria e rede |
+| `Monitor/` | memória, CPU, energia e bateria de agora | em andamento: falta a rede |
 | `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
 
 ## O app
@@ -153,7 +153,7 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 
 ## Monitor
 
-`SystemSampler` e `ProcessSampler` só leem, e o que leem fica na memória: nada é gravado nem enviado. A única ação é pedir a um app para fechar.
+`SystemSampler`, `ProcessSampler` e `BatteryReader` só leem, e nada é enviado. Só o histórico da bateria e do disco, descrito abaixo, é gravado. A única ação é pedir a um app para fechar.
 
 - **Só lê enquanto alguém olha.** Com a janela fechada, minimizada ou coberta, o `MonitorModel` para. À vista, lê a cada 2 segundos; o espaço livre, uma vez por minuto.
 - **Memória usada** é a dos apps, mais a reservada pelo sistema, mais a comprimida, como no Monitor de Atividade. A pressão é a que o macOS informa. Memória usa unidades de 1024 (16 GB), e disco, de 1000.
@@ -161,6 +161,8 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **Um app soma os processos que estão dentro dele.** Um app aberto que mora dentro de outro conta à parte. Programas sem app são somados pelo nome.
 - **CPU e energia são a diferença entre duas leituras.** Um número de processo reaproveitado é reconhecido pela hora de início, e um processo antigo que só apareceu agora não conta o que fez antes.
 - **Energia** é a parte de cada app no que esses processos gastaram. Não é o índice do Monitor de Atividade, cuja fórmula não é pública. A coluna some onde o Mac não informa.
+- **Bateria:** a carga vem do IOKit. A capacidade, a condição e os ciclos vêm de `system_profiler SPPowerDataType -json`, que leva mais de um segundo, então só é chamado ao abrir a tela e uma vez por dia. A temperatura fica de fora: o macOS não a informa em todos os Macs.
+- **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina é aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
 - **O que o macOS não informa** aparece como não disponível, nunca como zero.
 - **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 
@@ -172,7 +174,7 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 | Memória geral | `host_statistics64` | |
 | Rede total | contadores das interfaces | |
 | Rede por app | ferramenta `nettop` | não há API pública |
-| Bateria | `system_profiler SPPowerDataType` | usar a porcentagem que o sistema informa |
+| Bateria | `system_profiler SPPowerDataType` | usar a porcentagem que o sistema informa; a carga e o tempo vêm do IOKit |
 | Atualizações | `brew outdated`, App Store, feed do próprio app | parte dos apps não tem como verificar |
 
 ### Limites que o produto respeita

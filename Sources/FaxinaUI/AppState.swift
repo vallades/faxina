@@ -14,6 +14,7 @@ public final class AppState {
     public let disk: DiskModel
     public let smart: SmartScanModel
     public let monitor: MonitorModel
+    public let battery: BatteryModel
     public let settings: SettingsModel
     public let history: HistoryModel
     /// Something is being removed: not the time to quit or to change protections.
@@ -37,6 +38,7 @@ public final class AppState {
         smart = SmartScanModel(
             environment: environment, cleanup: cleanup, junk: junk, files: files, duplicates: duplicates, trash: trash)
         monitor = MonitorModel(environment: environment)
+        battery = BatteryModel(environment: environment)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -97,5 +99,5 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, live, history, settings
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, live, battery, history, settings
 }

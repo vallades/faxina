@@ -25,6 +25,10 @@ public struct MonitorSource: Sendable {
     public var memory: @Sendable () -> MemoryUse?
     public var cpu: @Sendable () -> CPUTicks?
     public var processes: @Sendable () -> ProcessReading
+    /// `nil` without a battery.
+    public var charge: @Sendable () -> BatteryCharge?
+    /// Slow: more than a second.
+    public var health: @Sendable () -> BatteryHealth?
     public var openApps: @MainActor @Sendable () -> [OpenApp]
     /// Asks the app to close, as Command-Q does. Never forces.
     public var quit: @MainActor @Sendable (OpenApp) -> Void
@@ -32,18 +36,23 @@ public struct MonitorSource: Sendable {
     public init(
         memory: @escaping @Sendable () -> MemoryUse?, cpu: @escaping @Sendable () -> CPUTicks?,
         processes: @escaping @Sendable () -> ProcessReading,
+        charge: @escaping @Sendable () -> BatteryCharge? = { nil },
+        health: @escaping @Sendable () -> BatteryHealth? = { nil },
         openApps: @escaping @MainActor @Sendable () -> [OpenApp],
         quit: @escaping @MainActor @Sendable (OpenApp) -> Void
     ) {
         self.memory = memory
         self.cpu = cpu
         self.processes = processes
+        self.charge = charge
+        self.health = health
         self.openApps = openApps
         self.quit = quit
     }
 
     public static let live = MonitorSource(
         memory: { SystemSampler.memory() }, cpu: { SystemSampler.cpu() }, processes: { ProcessSampler.read() },
+        charge: { BatteryReader.charge() }, health: { BatteryReader.health() },
         openApps: {
             NSWorkspace.shared.runningApplications.compactMap { app in
                 guard app.activationPolicy == .regular, let path = app.bundleURL?.path,

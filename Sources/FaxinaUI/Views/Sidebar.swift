@@ -50,7 +50,7 @@ struct Sidebar: View {
             "Monitor",
             [
                 Entry(title: "Ao vivo", icon: "waveform.path.ecg", section: .live),
-                Entry(title: "Bateria", icon: "battery.75percent"),
+                Entry(title: "Bateria", icon: "battery.75percent", section: .battery),
                 Entry(title: "Rede", icon: "wifi"),
             ]
         ),

@@ -86,7 +86,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 - [ ] Coletor de memória, CPU, disco, energia, rede e bateria
 - [ ] Painel na barra de menus com quatro abas
 - [x] Encerrar um app pesado, com confirmação
-- [ ] Histórico de bateria e disco guardado só no próprio Mac
+- [x] Histórico de bateria e disco guardado só no próprio Mac
 
 **Telas:** barra de menus, ao vivo, bateria, rede.
 
@@ -135,6 +135,5 @@ Antivírus, limpeza de histórico e senhas, controle de permissões de outros ap
 ## A confirmar no caminho
 
 - Se a assinatura local basta para notificações e para abrir com o Mac (etapas 2 e 6)
-- Leitura da temperatura da bateria (etapa 5)
 - Desligar itens de início pelo `launchctl` (etapa 7)
 - Instalador e distribuição assinada para quem não compila (depois da etapa 2)

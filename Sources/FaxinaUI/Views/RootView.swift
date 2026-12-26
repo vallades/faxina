@@ -24,6 +24,7 @@ public struct RootView: View {
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
         .frame(minWidth: 940, minHeight: 640)
+        .task { await state.battery.noteToday() }
     }
 
     @ViewBuilder private var content: some View {
@@ -39,6 +40,7 @@ public struct RootView: View {
         case .duplicates: DuplicatesView(state: state)
         case .diskMap: DiskMapView(state: state)
         case .live: LiveView(state: state)
+        case .battery: BatteryView(state: state)
         case .history: HistoryView(model: state.history)
         case .settings: SettingsView(state: state)
         }

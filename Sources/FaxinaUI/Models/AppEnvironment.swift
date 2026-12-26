@@ -24,6 +24,7 @@ public struct AppEnvironment: Sendable {
     /// Asks it to close, as Command-Q does. Never forces.
     public var quit: @MainActor @Sendable (String) -> Void
     public var monitor: MonitorSource
+    public var monitorHistory: MonitorHistory
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -63,6 +64,8 @@ public struct AppEnvironment: Sendable {
         self.isRunning = isRunning
         self.quit = quit
         self.monitor = monitor
+        // Follows the home folder, so that a test never writes in the real one.
+        monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }
