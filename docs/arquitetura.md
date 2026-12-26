@@ -165,7 +165,7 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina está aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
 - **Rede, total:** soma dos contadores das interfaces `en*`, desde que o Mac ligou. O que passa por uma VPN ou máquina virtual sai por uma delas, e contaria duas vezes. Cada interface é perguntada à parte (`IFMIB_IFDATA`): na lista de todas (`NET_RT_IFLIST2`), o macOS corta o contador em 4 GB para programas que não são da Apple.
 - **Rede por app:** `/usr/bin/nettop`, sem shell, com argumentos fixos e tempo limite, uma pergunta de 5 segundos por vez e só com a Rede à vista, na tela ou no painel. A pergunta em andamento ao fechar termina sozinha, em até 5 segundos. Vai sempre com `-n`: sem isso, ele consultaria na internet o nome de cada servidor. Pede só o total de bytes por processo, sem conexões nem endereços, e deixa de fora o tráfego que não sai do Mac. A entrada dele fica aberta e sem nada: vazia, ele a releria sem parar e gastaria boa parte de um núcleo. Se o formato mudar, a tela diz que não está disponível.
-- **Barra de menus:** com tudo fechado, só o espaço livre do ícone é lido, uma vez por minuto, e o registro do dia. O painel segue a mesma regra das telas: cada aba lê só o que mostra, e só enquanto está aberta. A escolha de mostrar o ícone fica nas preferências do app, e não em `config.json`, porque a linha de comando não a usa. Sem o ícone e sem janela, a Faxina encerra, menos durante uma remoção.
+- **Barra de menus:** com tudo fechado, uma volta por minuto lê o espaço livre e a pressão da memória, para o ícone e para os alertas, e uma vez por dia faz o registro e mede a Lixeira. O painel segue a mesma regra das telas: cada aba lê só o que mostra, e só enquanto está aberta. A escolha de mostrar o ícone fica nas preferências do app, e não em `config.json`, porque a linha de comando não a usa. Sem o ícone e sem janela, a Faxina encerra, menos durante uma remoção.
 - **O que o macOS não informa** aparece como não disponível, nunca como zero.
 - **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 
@@ -185,6 +185,22 @@ Tempo de CPU de um build de release em relação a um núcleo, com o `nettop` in
 | Tela Ao vivo | 2,0% |
 
 Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 20 segundos o gasto é maior, até 3,4%, por causa da abertura do app e do desenho inicial.
+
+## Alertas
+
+`AlertRules` recebe as leituras, os limites, o que já estava aberto e a hora, e devolve o que fica aberto. Não lê o relógio nem o disco, e por isso toda a repetição é testada com dados falsos. Nada aqui apaga ou encerra: cada alerta só abre uma tela.
+
+| Alerta | Aparece | Passa | Tela |
+|---|---|---|---|
+| Disco | livre abaixo de 10% do disco, no máximo 50 GB, ou do limite escolhido | 10% acima do limite | Verificação inteligente |
+| Memória | 5 minutos seguidos de pressão alta ou crítica | 5 minutos seguidos de pressão normal | Ao vivo |
+| Bateria | capacidade abaixo de 80% | a partir de 83% | Bateria |
+| Lixeira | acima de 5 GB, ou do limite escolhido | 10% abaixo do limite | Lixeiras |
+
+- **Sem repetição:** há no máximo um de cada tipo. Dispensado, continua registrado até o problema passar, e por isso não volta. A exceção é o disco, que volta se o espaço livre cair a menos da metade do que era ao dispensar.
+- **O que não se sabe não muda nada:** uma leitura que falta não cria nem encerra um alerta. Uma Lixeira lida em parte pode criar, mas não encerra. Mais de 3 minutos entre duas leituras da memória, como quando o Mac dorme, zeram a contagem.
+- **Quando lê:** uma vez por minuto, com a Faxina aberta. A Lixeira da pasta pessoal é medida ao abrir o app e uma vez por dia; com o alerta dela aberto, ou se não deu para medir, de hora em hora e ao entrar na tela. As dos discos externos ficam de fora, para não acordar um disco.
+- **O que grava:** `~/.faxina/alerts.json`, com tipo, datas e o espaço livre ao dispensar. Nenhum nome. Se o arquivo não for o que a Faxina gravou, ou for um link, ela não o altera e segue só na memória.
 
 ## O que o macOS permite (sem administrador)
 

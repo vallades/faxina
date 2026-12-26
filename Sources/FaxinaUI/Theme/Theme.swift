@@ -69,6 +69,13 @@ extension Tone {
         ],
         glows: [Color(red: 0.02, green: 0.42, blue: 0.46), Color(red: 0.16, green: 0.24, blue: 0.60)],
         sheet: Color(red: 0.05, green: 0.17, blue: 0.23))
+    static let ember = Tone(
+        gradient: [
+            Color(red: 0.36, green: 0.12, blue: 0.06), Color(red: 0.21, green: 0.07, blue: 0.07),
+            Color(red: 0.12, green: 0.04, blue: 0.06),
+        ],
+        glows: [Color(red: 0.72, green: 0.30, blue: 0.06), Color(red: 0.55, green: 0.08, blue: 0.20)],
+        sheet: Color(red: 0.25, green: 0.10, blue: 0.09))
 }
 
 extension Screen {
@@ -79,6 +86,7 @@ extension Screen {
         case .diskMap, .network: .blue
         case .junk, .battery: .green
         case .live: .teal
+        case .alerts: .ember
         case .home, .smartScan, .projects, .tools, .trash, .history, .settings: .purple
         }
     }

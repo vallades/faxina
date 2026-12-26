@@ -15,9 +15,7 @@ import Testing
     private func model(isOn: Bool, saved: Saved = Saved()) throws -> MenuBarModel {
         var environment = try Sandbox().environment
         environment.menuBar = MenuBarPreference(load: { isOn }, save: { saved.add($0) })
-        let model = MenuBarModel(environment: environment)
-        model.interval = .milliseconds(5)
-        return model
+        return MenuBarModel(environment: environment)
     }
 
     /// Waits for the count to pass a number, or fails.
@@ -40,34 +38,33 @@ import Testing
         #expect(saved.all == [false] && told == [false])
     }
 
-    @Test func refreshesOnlyWithTheIcon() async throws {
-        let model = try model(isOn: true)
+    @Test func goesAroundOnlyAfterStartingAndOnlyOnce() async throws {
+        let rounds = Rounds()
+        rounds.interval = .milliseconds(5)
         var count = 0
-        model.refresh = { count += 1 }
-        // Not before the app has started.
+        rounds.work = { count += 1 }
         try await Task.sleep(for: .milliseconds(40))
         #expect(count == 0)
-        model.start()
+        rounds.start()
+        rounds.start()
         try await wait(for: { count }, above: 2)
-        model.isOn = false
+        rounds.stop()
         try await Task.sleep(for: .milliseconds(20))
         let last = count
         try await Task.sleep(for: .milliseconds(60))
         #expect(count == last)
-        model.isOn = true
-        try await wait(for: { count }, above: last)
-        model.isOn = false
     }
 
-    @Test func theIconKeepsTheRecordOfTheDay() async throws {
+    @Test func aRoundKeepsTheRecordOfTheDay() async throws {
         let box = try Sandbox()
         defer { box.remove() }
         let state = AppState(environment: box.environment)
-        await state.menuBar.refresh()
+        await state.goAround()
         #expect(state.disk.space?.free == 40_000_000)
         #expect(try box.environment.monitorHistory.days().count == 1)
-        await state.menuBar.refresh()
+        await state.goAround()
         #expect(try box.environment.monitorHistory.days().count == 1)
+        await state.alerts.measuring?.value
     }
 
     @Test func theSpaceInTheBarNeverRoundsUp() {

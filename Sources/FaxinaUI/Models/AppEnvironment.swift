@@ -26,6 +26,8 @@ public struct AppEnvironment: Sendable {
     public var monitor: MonitorSource
     public var monitorHistory: MonitorHistory
     public var menuBar: MenuBarPreference
+    public var alertPreference: AlertPreference
+    public var alertStore: AlertStore
     public var loadSettings: @Sendable () throws -> UserSettings
     public var saveSettings: @Sendable (_ new: UserSettings, _ previous: UserSettings) throws -> Void
 
@@ -50,6 +52,7 @@ public struct AppEnvironment: Sendable {
         },
         monitor: MonitorSource = .live,
         menuBar: MenuBarPreference = .live,
+        alertPreference: AlertPreference = .live,
         loadSettings: @escaping @Sendable () throws -> UserSettings,
         saveSettings: @escaping @Sendable (UserSettings, UserSettings) throws -> Void
     ) {
@@ -67,8 +70,10 @@ public struct AppEnvironment: Sendable {
         self.quit = quit
         self.monitor = monitor
         self.menuBar = menuBar
-        // Follows the home folder, so that a test never writes in the real one.
+        self.alertPreference = alertPreference
+        // These follow the home folder, so that a test never writes in the real one.
         monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
+        alertStore = AlertStore(fileURL: home.appendingPathComponent(".faxina/alerts.json"))
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
     }

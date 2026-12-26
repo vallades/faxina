@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Also when started straight from the build folder, without a bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
-        state.menuBar.start()
+        state.start()
         // Without the icon, only the Dock is left to come back from. With no window either,
         // the app has nothing to show and quits, unless it is still removing something.
         state.menuBar.onChange = { [state] isOn in

@@ -24,13 +24,6 @@ public struct RootView: View {
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
         .frame(minWidth: 940, minHeight: 640)
-        .task {
-            // Again now and then: the window may stay open for days.
-            while !Task.isCancelled {
-                await state.battery.noteToday()
-                try? await Task.sleep(for: .seconds(1800), tolerance: .seconds(300))
-            }
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -48,6 +41,7 @@ public struct RootView: View {
         case .live: LiveView(state: state)
         case .battery: BatteryView(state: state)
         case .network: NetworkView(state: state)
+        case .alerts: AlertsView(state: state)
         case .history: HistoryView(model: state.history)
         case .settings: SettingsView(state: state)
         }

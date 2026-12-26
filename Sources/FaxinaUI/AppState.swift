@@ -17,8 +17,10 @@ public final class AppState {
     public let battery: BatteryModel
     public let network: NetworkModel
     public let menuBar: MenuBarModel
+    public let alerts: AlertsModel
     public let settings: SettingsModel
     public let history: HistoryModel
+    let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
     public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles }
     public var isMovingFiles: Bool { movers.contains(where: \.isMoving) }
@@ -43,6 +45,7 @@ public final class AppState {
         battery = BatteryModel(environment: environment)
         network = NetworkModel(environment: environment)
         menuBar = MenuBarModel(environment: environment)
+        alerts = AlertsModel(environment: environment)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -53,6 +56,7 @@ public final class AppState {
             tools.reset()
             movers.forEach { $0.reset() }
             trash.reset()
+            alerts.forgetTrash()
             disk.reset()
             smart.reset()
         }
@@ -81,17 +85,31 @@ public final class AppState {
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
         }
-        menuBar.refresh = { [weak self] in
-            await self?.disk.readSpace()
-            // Also counts the days when only the icon was there.
-            await self?.battery.noteToday()
-        }
+        alerts.isBlocked = { [weak self] in self?.isActing == true }
+        trash.onMeasured = { [weak self] in self?.alerts.note(trash: $0, measuredAt: $1) }
+        rounds.work = { [weak self] in await self?.goAround() }
         settings.load()
         showingOnboarding = settings.needsOnboarding
     }
 }
 
 extension AppState {
+    /// From here on something runs once a minute, with or without a window.
+    public func start() { rounds.start() }
+
+    /// The free space, the record of the day and the alerts.
+    func goAround() async {
+        await disk.readSpace()
+        // Before the record of the day, which may wait on another program.
+        await checkAlerts()
+        // Also counts the days when only the icon was there.
+        await battery.noteToday()
+    }
+
+    func checkAlerts() async {
+        await alerts.check(space: disk.space, capacity: battery.health?.capacity ?? battery.days.last?.capacity)
+    }
+
     /// What was measured of the disk and of the Trash is no longer how they are.
     private func noteRemoval() {
         disk.noteRemoval()
@@ -108,5 +126,6 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, live, battery, network, history, settings
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, live, battery, network
+    case alerts, history, settings
 }

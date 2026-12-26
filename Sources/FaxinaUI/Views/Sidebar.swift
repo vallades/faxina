@@ -58,7 +58,7 @@ struct Sidebar: View {
 
     /// Always in sight, whatever the height of the window.
     private static let footer = [
-        Entry(title: "Alertas", icon: "bell"),
+        Entry(title: "Alertas", icon: "bell", section: .alerts),
         Entry(title: "Histórico", icon: "clock.arrow.circlepath", section: .history),
         Entry(title: "Ajustes", icon: "slider.horizontal.3", section: .settings),
     ]
@@ -115,6 +115,17 @@ struct Sidebar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if entry.section == nil {
                     Text("em breve").font(.system(size: 9, weight: .semibold)).opacity(0.8)
+                }
+                if entry.section == .alerts, !state.alerts.visible.isEmpty {
+                    let count = state.alerts.visible.count
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(Theme.amber, in: Capsule())
+                        .accessibilityLabel(count == 1 ? "1 aberto" : "\(count) abertos")
                 }
             }
             .padding(.horizontal, 10)
