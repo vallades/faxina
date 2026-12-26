@@ -61,7 +61,9 @@ private final class Gate: @unchecked Sendable {
     func open() { opened.signal() }
 }
 
-@MainActor @Suite struct ArchiveModelTests {
+/// One at a time: each `Gate` holds one of the few threads that Swift tasks share, as many as
+/// the processor has cores, and with all of them held no test goes on.
+@MainActor @Suite(.serialized) struct ArchiveModelTests {
     private func chosen(_ box: Sandbox, _ environment: AppEnvironment) -> ArchiveModel {
         let model = ArchiveModel(environment: environment)
         model.choose(source: box.url("home/Projetos/filme"))
