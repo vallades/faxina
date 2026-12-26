@@ -22,7 +22,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Medir o espaço real no APFS, sem contar clones e hard links em dobro | ✅ pronto |
 | Apagar ou mandar para a Lixeira, com confirmação, simulação e histórico | ✅ pronto |
 | App com interface para essa limpeza | ✅ pronto, compilado a partir do código |
-| Barra de menus e monitor | 🗺️ planejado |
+| Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto, compilado a partir do código |
 
 ## Para onde vai
 

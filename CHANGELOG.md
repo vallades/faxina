@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- **Barra de menus**: o espaço livre sempre à vista e um painel com as abas Visão geral, Memória, Energia e Rede. Com o ícone ligado, fechar a janela não encerra a Faxina: ela sai do Dock e fica só na barra. Desligue em Ajustes, se preferir.
 - Tela **Rede**: quanto o Mac recebe e envia agora, o total desde que ele ligou e quanto passa por app. Só conta bytes: com quem cada app conversa não é lido nem mostrado.
 - Tela **Bateria**: capacidade em comparação com quando era nova, condição, ciclos, carga, tempo restante e os apps que mais gastam energia agora.
 - Histórico da bateria e do espaço livre: um registro por dia em que a Faxina está aberta, em `~/.faxina/monitor.jsonl`, só neste Mac e sem nomes de apps.

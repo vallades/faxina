@@ -45,5 +45,5 @@ for pid in $stuck; do
         ;;
     esac
 done
-kill $stuck "$tests" 2>/dev/null
+kill "$tests" $stuck 2>/dev/null
 exit 1

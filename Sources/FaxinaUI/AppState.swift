@@ -16,6 +16,7 @@ public final class AppState {
     public let monitor: MonitorModel
     public let battery: BatteryModel
     public let network: NetworkModel
+    public let menuBar: MenuBarModel
     public let settings: SettingsModel
     public let history: HistoryModel
     /// Something is being removed: not the time to quit or to change protections.
@@ -41,6 +42,7 @@ public final class AppState {
         monitor = MonitorModel(environment: environment)
         battery = BatteryModel(environment: environment)
         network = NetworkModel(environment: environment)
+        menuBar = MenuBarModel(environment: environment)
         settings = SettingsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
@@ -78,6 +80,11 @@ public final class AppState {
                 junk.note(gone: gone)
                 for other in movers where other !== mover { other.note(gone: gone) }
             }
+        }
+        menuBar.refresh = { [weak self] in
+            await self?.disk.readSpace()
+            // Also counts the days when only the icon was there.
+            await self?.battery.noteToday()
         }
         settings.load()
         showingOnboarding = settings.needsOnboarding

@@ -7,7 +7,7 @@ import Testing
 extension MonitorSource {
     /// A Mac that says nothing. No test looks at the real processes, much less closes one.
     static let none = MonitorSource(
-        memory: { nil }, cpu: { nil }, processes: { ProcessReading(time: 0, processes: []) }, openApps: { [] },
+        memory: { nil }, cpu: { nil }, processes: { _ in ProcessReading(time: 0, processes: []) }, openApps: { [] },
         quit: { _ in })
 }
 
@@ -55,7 +55,7 @@ extension MonitorSource {
         let shared = shared
         var environment = try Sandbox().environment
         environment.monitor = MonitorSource(
-            memory: { shared.memory }, cpu: { shared.ticks() }, processes: { shared.read() },
+            memory: { shared.memory }, cpu: { shared.ticks() }, processes: { _ in shared.read() },
             openApps: { self.open },
             quit: { app in
                 self.asked.append(app)

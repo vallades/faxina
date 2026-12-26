@@ -146,6 +146,38 @@ import Testing
         #expect(apps([process(1, main)], since: [process(1, main), process(2, "/bin/x")]).count == 1)
     }
 
+    @Test func onlyAProcessThatIsNotNewKeepsItsPath() {
+        let second = Self.ticks(seconds: 1)
+        func use(_ pid: Int32, startedAt: UInt64) -> ProcessUse {
+            ProcessUse(pid: pid, startedAt: startedAt, path: "/bin/x", memory: 1, cpuTime: 0, energy: 0)
+        }
+        let reading = ProcessReading(
+            time: 100 * second,
+            processes: [use(1, startedAt: 0), use(2, startedAt: 95 * second), use(3, startedAt: 101 * second)])
+        #expect(Set(ProcessSampler.settled(in: reading).keys) == [1])
+    }
+
+    /// The path comes from the reading before only for the same process.
+    @Test func theKnownPathIsOfTheSameProcess() throws {
+        let start = try #require(ProcessSampler.startTime(of: getpid()))
+        func read(startedAt: UInt64, number: Int) -> String? {
+            let mine = ProcessUse(pid: getpid(), startedAt: startedAt, path: "/antes", memory: 1, cpuTime: 0, energy: 0)
+            let earlier = ProcessReading(
+                time: startedAt + Self.ticks(seconds: 60), processes: [mine], number: number)
+            return ProcessSampler.read(after: earlier).processes.first { $0.pid == getpid() }?.path
+        }
+        let numbers = 0..<ProcessSampler.renewal
+        // Asked again once in a while: a process may become another program.
+        #expect(numbers.filter { read(startedAt: start, number: $0) != "/antes" }.count == 1)
+        #expect(numbers.allSatisfy { read(startedAt: start - 1, number: $0) != "/antes" })
+    }
+
+    private static func ticks(seconds: UInt64) -> UInt64 {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return seconds * 1_000_000_000 * UInt64(base.denom) / UInt64(base.numer)
+    }
+
     /// The unit of the processor time differs between Intel and Apple silicon.
     @Test func processorTimeMatchesTheOtherWayToAsk() throws {
         func seconds() -> Double {

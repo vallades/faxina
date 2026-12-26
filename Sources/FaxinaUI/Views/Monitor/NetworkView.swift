@@ -84,7 +84,7 @@ struct NetworkView: View {
                 HStack(spacing: 12) {
                     Text("App").frame(maxWidth: .infinity, alignment: .leading)
                     Text("Agora").frame(width: 90, alignment: .trailing)
-                    Text("Nesta tela").frame(width: 80, alignment: .trailing)
+                    Text("Até agora").frame(width: 80, alignment: .trailing)
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.secondaryText)
@@ -101,7 +101,7 @@ struct NetworkView: View {
             }
             .overlay {
                 if apps.isEmpty {
-                    Text(empty).font(.system(size: 13)).foregroundStyle(Theme.secondaryText)
+                    Text(NetworkText.empty(model)).font(.system(size: 13)).foregroundStyle(Theme.secondaryText)
                 }
             }
             .card(padding: 14)
@@ -110,15 +110,10 @@ struct NetworkView: View {
         }
     }
 
-    private var empty: String {
-        if !model.hasReadApps { return "Medindo por \(model.seconds) segundos…" }
-        return model.isMissingApps ? "Não disponível" : "Nenhum app usou a rede ainda."
-    }
-
     private func row(_ app: NetworkModel.AppFlow, most: Double) -> some View {
         let name = DisplayText.printable(app.name)
         let rate = app.rate?[model.direction]
-        let speed = rate.map(NetworkText.speed)
+        let speed = NetworkText.speed(of: app, model.direction, in: model)
         let total = DisplayText.size(Int64(app.total[model.direction]))
         return HStack(spacing: 12) {
             HStack(spacing: 10) {
@@ -131,10 +126,10 @@ struct NetworkView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(speed ?? (model.isMissingApps ? "—" : "…")).fontWeight(.semibold).frame(width: 90, alignment: .trailing)
-                .accessibilityLabel("Agora, \(speed ?? (model.isMissingApps ? "não disponível" : "medindo"))")
+            Text(speed.shown).fontWeight(.semibold).frame(width: 90, alignment: .trailing)
+                .accessibilityLabel("Agora, \(speed.spoken)")
             Text(total).frame(width: 80, alignment: .trailing)
-                .accessibilityLabel("Nesta tela, \(total)")
+                .accessibilityLabel("Até agora, \(total)")
         }
         .font(.system(size: 12))
         .monospacedDigit()
@@ -142,10 +137,23 @@ struct NetworkView: View {
     }
 }
 
-enum NetworkText {
+@MainActor enum NetworkText {
+    static func empty(_ model: NetworkModel) -> String {
+        if !model.hasReadApps { return "Medindo por \(model.seconds) segundos…" }
+        return model.isMissingApps ? "Não disponível" : "Nenhum app usou a rede ainda."
+    }
+
+    /// Never a zero in place of what is not known.
+    static func speed(
+        of app: NetworkModel.AppFlow, _ direction: NetworkModel.Direction, in model: NetworkModel
+    ) -> (shown: String, spoken: String) {
+        if let rate = app.rate { return (speed(rate[direction]), speed(rate[direction])) }
+        return model.isMissingApps ? ("—", "não disponível") : ("…", "medindo")
+    }
+
     static let privacy = "Só conta quanto passa. Com quem cada app conversa não é lido nem mostrado."
     static let scope =
-        "Agora: média dos últimos 5 segundos. Nesta tela: o que passou com ela à vista. "
+        "Agora: média dos últimos 5 segundos. Até agora: o que passou com a Rede à vista, aqui ou no painel da barra de menus. "
         + "O tráfego que não sai do Mac não conta."
 
     static func speed(_ bytes: Double) -> String {

@@ -16,6 +16,7 @@ struct SettingsView: View {
                     FolderCards(model: state.settings)
                     FileRootsCard(model: state.settings)
                     idleDays(settings.idleDays)
+                    menuBar
                     firstRun
                     note
                 }
@@ -24,7 +25,11 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            BrokenSettingsView(model: state.settings)
+            // The icon does not depend on the file that could not be read.
+            VStack(spacing: 0) {
+                BrokenSettingsView(model: state.settings)
+                menuBar.frame(maxWidth: 680).padding(32)
+            }
         }
     }
 
@@ -47,6 +52,22 @@ struct SettingsView: View {
             Stepper("Dias sem atividade", value: binding, in: 0...Int.max)
                 .labelsHidden()
         }
+        .card(padding: 18)
+    }
+
+    private var menuBar: some View {
+        Toggle(isOn: Bindable(state.menuBar).isOn) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Ícone na barra de menus").font(.system(size: 13, weight: .semibold))
+                Text(
+                    "Mostra o espaço livre e um painel. Com ele, fechar a janela não encerra a Faxina: "
+                        + "ela sai do Dock e fica só na barra. Para encerrar, use Sair da Faxina no painel.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
         .card(padding: 18)
     }
 

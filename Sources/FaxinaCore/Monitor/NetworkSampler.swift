@@ -21,17 +21,18 @@ public struct NetworkTotal: Sendable, Equatable {
 
     public var all: Count { Self.sum(interfaces.values) }
 
-    /// An interface that appeared, or that began to count again, says nothing yet.
-    public func change(since earlier: NetworkTotal) -> Count {
-        Self.sum(
-            interfaces.compactMap { name, now in
-                guard let before = earlier.interfaces[name], now.received >= before.received,
-                    now.sent >= before.sent, now.packets >= before.packets
-                else { return nil }
-                return Count(
-                    received: now.received - before.received, sent: now.sent - before.sent,
-                    packets: now.packets - before.packets)
-            })
+    /// An interface that appeared, or that began to count again, says nothing yet. `nil` when
+    /// all of them are like that.
+    public func change(since earlier: NetworkTotal) -> Count? {
+        let changes: [Count] = interfaces.compactMap { name, now in
+            guard let before = earlier.interfaces[name], now.received >= before.received,
+                now.sent >= before.sent, now.packets >= before.packets
+            else { return nil }
+            return Count(
+                received: now.received - before.received, sent: now.sent - before.sent,
+                packets: now.packets - before.packets)
+        }
+        return changes.isEmpty ? nil : Self.sum(changes)
     }
 
     private static func sum(_ counts: some Sequence<Count>) -> Count {

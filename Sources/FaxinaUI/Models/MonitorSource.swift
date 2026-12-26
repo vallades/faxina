@@ -24,7 +24,8 @@ public struct OpenApp: Sendable, Equatable {
 public struct MonitorSource: Sendable {
     public var memory: @Sendable () -> MemoryUse?
     public var cpu: @Sendable () -> CPUTicks?
-    public var processes: @Sendable () -> ProcessReading
+    /// After the reading given, if any.
+    public var processes: @Sendable (ProcessReading?) -> ProcessReading
     /// `nil` without a battery.
     public var charge: @Sendable () -> BatteryCharge?
     /// Slow: more than a second.
@@ -39,7 +40,7 @@ public struct MonitorSource: Sendable {
 
     public init(
         memory: @escaping @Sendable () -> MemoryUse?, cpu: @escaping @Sendable () -> CPUTicks?,
-        processes: @escaping @Sendable () -> ProcessReading,
+        processes: @escaping @Sendable (ProcessReading?) -> ProcessReading,
         charge: @escaping @Sendable () -> BatteryCharge? = { nil },
         health: @escaping @Sendable () -> BatteryHealth? = { nil },
         networkTotal: @escaping @Sendable () -> NetworkTotal? = { nil },
@@ -61,7 +62,7 @@ public struct MonitorSource: Sendable {
     }
 
     public static let live = MonitorSource(
-        memory: { SystemSampler.memory() }, cpu: { SystemSampler.cpu() }, processes: { ProcessSampler.read() },
+        memory: { SystemSampler.memory() }, cpu: { SystemSampler.cpu() }, processes: { ProcessSampler.read(after: $0) },
         charge: { BatteryReader.charge() }, health: { BatteryReader.health() },
         networkTotal: { NetworkSampler.total() }, networkFlows: { NetworkSampler.flows(during: $0) },
         path: { ProcessSampler.path(of: $0) },
@@ -84,8 +85,8 @@ public struct MonitorSource: Sendable {
         })
 }
 
-/// Work that must not wait for the rest, or that waits on another program: the threads of
-/// `Task` are as few as the cores, and a search keeps them busy.
+/// For what waits on another program: the threads of `Task` are as few as the cores, and
+/// this does not hold one of them.
 func waiting<Value: Sendable>(for work: @escaping @Sendable () -> Value) async -> Value {
     await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .utility).async { continuation.resume(returning: work()) }

@@ -33,10 +33,14 @@ public final class BatteryModel {
         await readHealth()
         guard !Task.isCancelled else { return }
         await noteToday()
+        await watchCharge()
+    }
+
+    /// Only the charge, which costs nothing to know.
+    func watchCharge() async {
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled else { return }
             await readCharge()
+            try? await Task.sleep(for: .seconds(10))
         }
     }
 

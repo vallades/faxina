@@ -133,7 +133,7 @@ private struct JunkResultsView: View {
         Group {
             if found.isEmpty { nothing } else { list }
         }
-        .task {
+        .whileVisible {
             while !Task.isCancelled {
                 await model.refreshOpen()
                 try? await Task.sleep(for: .seconds(2))
@@ -390,10 +390,20 @@ struct AppIcon: View {
     let path: String?
     let side: CGFloat
 
+    /// The monitor draws the same icons every two seconds.
+    private static let icons = NSCache<NSString, NSImage>()
+
+    private static func icon(_ path: String) -> NSImage {
+        if let icon = icons.object(forKey: path as NSString) { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        icons.setObject(icon, forKey: path as NSString)
+        return icon
+    }
+
     var body: some View {
         Group {
             if let path {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
+                Image(nsImage: Self.icon(path)).resizable()
             } else {
                 Image(systemName: "app.dashed").resizable().foregroundStyle(Theme.secondaryText).padding(3)
             }

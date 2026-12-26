@@ -12,6 +12,25 @@ struct FaxinaApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
+        MenuBarExtra(isInserted: Bindable(delegate.state.menuBar).isOn) {
+            MenuBarPanel(state: delegate.state)
+        } label: {
+            MenuBarLabel(state: delegate.state)
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarPanel: View {
+    let state: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        MenuPanel(state: state) {
+            openWindow(id: "main")
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate()
+        }
     }
 }
 
@@ -33,12 +52,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Also when started straight from the build folder, without a bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        state.menuBar.start()
+        // Without the icon, only the Dock is left to come back from. With no window either,
+        // the app has nothing to show and quits, unless it is still removing something.
+        state.menuBar.onChange = { [state] isOn in
+            guard !isOn else { return }
+            NSApp.setActivationPolicy(.regular)
+            if !Self.hasWindow(), !state.isActing { NSApp.terminate(nil) }
+        }
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(windowDidBecomeMain), name: NSWindow.didBecomeMainNotification, object: nil)
+        center.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: nil)
     }
 
-    /// Closing the window during a cleaning leaves the app running; the Dock
-    /// and the Window menu bring the window back.
+    /// With the icon in the menu bar, the app goes on there. Closing the window during a
+    /// cleaning also leaves it running; the Dock and the Window menu bring the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !state.isActing
+        !state.isActing && !state.menuBar.isOn
+    }
+
+    @objc private func windowDidBecomeMain(_ notification: Notification) {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    }
+
+    /// Out of the Dock when only the icon is left. The panel under it can never be main.
+    @objc private func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing.canBecomeMain, state.menuBar.isOn else { return }
+        if !Self.hasWindow(besides: closing) { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    private static func hasWindow(besides closing: NSWindow? = nil) -> Bool {
+        NSApp.windows.contains { $0 !== closing && $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }
     }
 
     /// Quitting during a removal would leave a folder half removed.
@@ -53,6 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             : "Sair agora pode deixar uma pasta removida pela metade."
         alert.addButton(withTitle: "Continuar")
         alert.addButton(withTitle: "Sair assim mesmo")
+        // Asked from the panel, with no window: it would open behind the other apps.
+        NSApp.activate()
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 }
