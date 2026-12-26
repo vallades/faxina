@@ -42,6 +42,8 @@ public struct AppScanResult: Sendable, Equatable {
     public var items: [AppItem]
     /// Without Full Disk Access, what sandboxed apps keep is not looked at.
     public var isLimited: Bool
+    /// A protected folder of apps was not looked at.
+    public var isProtected = false
 }
 
 /// Looks for installed apps and their leftovers. Read only: this type cannot remove
@@ -82,7 +84,7 @@ public struct AppScanner: Sendable {
     public func scan(progress: (@Sendable (String) -> Void)? = nil) throws -> AppScanResult {
         let entries = catalog.entries()
         let hasAccess = hasFullAccess()
-        var result = AppScanResult(items: [], isLimited: !hasAccess)
+        var result = AppScanResult(items: [], isLimited: !hasAccess, isProtected: catalog.isProtected)
         for entry in entries where isOffered(entry) {
             try Task.checkCancellation()
             progress?(entry.name)

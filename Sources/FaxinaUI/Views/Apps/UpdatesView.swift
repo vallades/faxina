@@ -39,6 +39,7 @@ struct UpdatesView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.amber)
                 }
+                if model.preview?.isProtected == true { ProtectedAppsNote() }
                 Text("Procurar usa a internet. Quem é consultado e o que fica sabendo:").font(.system(size: 14, weight: .bold))
                 if let preview = model.preview {
                     ForEach(UpdateText.asked(preview), id: \.title) { asked in

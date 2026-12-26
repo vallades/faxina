@@ -5,7 +5,7 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 [Português](README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Early stage.** Today there is a command line tool and an app that cleans dependencies and builds of idle projects; **nothing is removed without your confirmation**. The pictures here are the **design prototype**, with made-up data: most screens do not exist yet. To build the app from source, run `./scripts/build-app.sh` and open `dist/Faxina.app`. Its illustrations are [AI generated](docs/assets.md). The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
+> **In testing.** The screens up to step 7 of the [roadmap](ROADMAP.md) work, but are still being checked in real use; **nothing is removed without your confirmation**. The pictures here are the **design prototype**, with made-up data: the app follows the same design, with differences. To build the app from source, run `./scripts/build-app.sh` and open `dist/Faxina.app`. Its illustrations are [AI generated](docs/assets.md). The interface and most documents are in Brazilian Portuguese. Issues and pull requests in English are welcome.
 
 ![Home screen prototype](docs/imagens/inicio.webp)
 
@@ -16,9 +16,11 @@ Open source cleanup and care for your Mac. It finds what takes up space, shows h
 - Saves a plan you can review. Scanning changes nothing.
 - `faxina apply` checks everything again, asks for confirmation, and removes: only what can be recreated is deleted, the rest goes to the Trash. `--dry-run` simulates, `faxina log` lists what was removed.
 
+- The app also has a smart scan, junk and caches, developer tool caches and Git LFS, large files, duplicates, Downloads, Trash, a disk map, app updates (it tells, it does not install), uninstall with leftovers, startup items, a menu bar monitor (memory, CPU, energy, battery, network), alerts and scheduled checks.
+
 ## What is planned
 
-Junk and caches, large files, duplicates, disk map, app updates and uninstall, menu bar monitor (memory, CPU, disk, battery, network), alerts and scheduled checks. See the [roadmap](ROADMAP.md) and [all prototype screens](docs/telas.md).
+Archiving delivered media projects to an external disk, an optional read-only MCP server, and an installer. See the [roadmap](ROADMAP.md) and [all prototype screens](docs/telas.md).
 
 ## Build and run
 
@@ -38,7 +40,7 @@ swift build -c release
 
 ## Safety
 
-Scanning only reads. Deleting is a separate, confirmed step that refuses folders in use by an open process. Symbolic links are not followed, recent work is left alone, and no data leaves your Mac. The software comes with **no warranty**; keep backups. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Scanning only reads. Deleting is a separate, confirmed step that refuses folders in use by an open process. Symbolic links are not followed, recent work is left alone, and none of your data leaves your Mac: the internet is used only by the updates screen and by the Git LFS cleanup, when you ask. The software comes with **no warranty**; keep backups. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Inspiration and trademarks
 

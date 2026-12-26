@@ -310,7 +310,9 @@ extension FileSandbox {
         try box.file(library + "Application Support/\(studio)/keep/data")
         let item = try box.item(studioApp, box.apps(protected: [library + "Application Support/\(studio)/keep"]))
         #expect(item.leftovers.isEmpty && item.kept.count == 2)
-        #expect(try box.apps(protected: ["Applications"]).scan().items.isEmpty)
+        let hidden = try box.apps(protected: ["Applications"]).scan()
+        #expect(hidden.items.isEmpty && hidden.isProtected)
+        #expect(try !box.apps().scan().isProtected)
     }
 
     @Test func strangeIdentifiersNameNothing() throws {

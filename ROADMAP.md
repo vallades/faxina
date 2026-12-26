@@ -12,12 +12,14 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | 1 | Apagar com segurança | `faxina apply` | M | 0 | ✅ |
 | 2 | App e fluxo de limpeza | app com interface | G | 1 | ✅ |
 | 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | falta conferir |
-| 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
-| 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | |
+| 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | falta conferir |
+| 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | falta conferir |
 | 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | falta conferir |
-| 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | |
+| 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | falta conferir |
 | 8 | Arquivamento | mover mídia para HD externo | M | 2 | |
 | 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | |
+
+"Falta conferir" quer dizer que o código está pronto e testado, e falta o uso real pedido no "pronto quando".
 
 Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 
