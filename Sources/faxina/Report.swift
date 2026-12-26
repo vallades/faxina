@@ -189,6 +189,8 @@ enum Report {
         case .trash: "lixeira"
         case .clone: "clonar"
         case .archive: "arquivar"
+        case .turnOff: "desligar"
+        case .turnOn: "ligar"
         }
     }
 

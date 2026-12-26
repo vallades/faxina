@@ -17,6 +17,16 @@ private final class Box<Value>: @unchecked Sendable {
     }
 }
 
+extension LaunchControl {
+    /// Asks nothing of macOS.
+    static func fake(
+        stop: @escaping @Sendable (String, String) throws -> Bool = { _, _ in true },
+        start: @escaping @Sendable (String, String) throws -> Void = { _, _ in }
+    ) -> LaunchControl {
+        LaunchControl(stop: stop, start: start, setEnabled: { _, _ in }, source: { _ in nil }, state: { .init() })
+    }
+}
+
 extension FileSandbox {
     fileprivate func plist(_ relative: String, _ content: [String: Any]) throws {
         try folder((relative as NSString).deletingLastPathComponent)
@@ -79,7 +89,7 @@ extension FileSandbox {
 
     fileprivate func uninstaller(
         protected: [String] = [], history: HistoryStore? = nil, running: @escaping @Sendable (String) -> Bool = { _ in false },
-        agents: LaunchControl = LaunchControl(stop: { _, _ in true }, start: { _, _ in }),
+        agents: LaunchControl = .fake(),
         copies: @escaping @Sendable (String) -> [String] = { _ in [] },
         beforeTrash: @escaping @Sendable (URL) throws -> Void = { _ in },
         willMove: @escaping @Sendable (String) -> Void = { _ in }
@@ -428,7 +438,7 @@ extension FileSandbox {
         defer { box.remove() }
         try box.fill()
         let calls = Box<[String]>([])
-        let agents = LaunchControl(
+        let agents = LaunchControl.fake(
             stop: { label, _ in calls.value.append("stop " + label); return true }, start: { calls.value.append("start \($0) " + ($1 as NSString).lastPathComponent) })
         struct Denied: Error {}
         let uninstaller = box.uninstaller(agents: agents, beforeTrash: { if $0.pathExtension == "app" { throw Denied() } })
@@ -448,7 +458,7 @@ extension FileSandbox {
         // It may have stopped before failing, so it is started again.
         let started = Box<[String]>([])
         let uninstaller = box.uninstaller(
-            agents: LaunchControl(
+            agents: LaunchControl.fake(
                 stop: { _, _ in throw LaunchControl.Failure(status: 5) },
                 start: { label, _ in
                     started.value.append(label)
@@ -517,7 +527,7 @@ extension FileSandbox {
         let now = try #require(try box.apps().refresh(item.app))
         #expect(now.isGone && now.leftovers.count == item.leftovers.count)
         let stopped = Box<[String]>([])
-        let uninstaller = box.uninstaller(agents: LaunchControl(stop: { label, _ in stopped.value.append(label); return true }, start: { _, _ in }))
+        let uninstaller = box.uninstaller(agents: .fake(stop: { label, _ in stopped.value.append(label); return true }, start: { _, _ in }))
         let results = uninstaller.apply(try uninstaller.review([box.choice(now)]))
         #expect(results.rows.count == 12 && results.rows.allSatisfy { if case .trashed = $0.outcome { true } else { false } })
         #expect(stopped.value == [studio + ".helper"])
@@ -561,7 +571,7 @@ extension FileSandbox {
         defer { box.remove() }
         try box.fill()
         let calls = Box<[String]>([])
-        let agents = LaunchControl(stop: { label, _ in calls.value.append(label); return true }, start: { _, _ in })
+        let agents = LaunchControl.fake(stop: { label, _ in calls.value.append(label); return true }, start: { _, _ in })
         let review = try box.uninstaller().review([box.choice(try box.item())])
 
         // A service of the system shows up while the question is on screen.
@@ -585,7 +595,7 @@ extension FileSandbox {
         try box.fill()
         let last = box.path(library + "Application Support/\(studio)/last")
         let uninstaller = box.uninstaller(
-            agents: LaunchControl(
+            agents: LaunchControl.fake(
                 stop: { _, _ in try Data("fim".utf8).write(to: URL(fileURLWithPath: last)); return true }, start: { _, _ in }))
         let results = uninstaller.apply(try uninstaller.review([box.choice(try box.item())]))
         #expect(results.rows.count == 13 && results.rows.allSatisfy(isTrashed) && results.notes.isEmpty)
@@ -599,13 +609,13 @@ extension FileSandbox {
         let started = Box(0)
         // It was not running.
         var uninstaller = box.uninstaller(
-            agents: LaunchControl(stop: { _, _ in false }, start: { _, _ in started.value += 1 }), beforeTrash: { _ in throw Denied() })
+            agents: .fake(stop: { _, _ in false }, start: { _, _ in started.value += 1 }), beforeTrash: { _ in throw Denied() })
         _ = uninstaller.apply(try uninstaller.review([box.choice(try box.item())]))
         #expect(started.value == 0 && box.exists(studioApp))
         // The app left, and then the history failed.
         let log = box.history.fileURL
         uninstaller = box.uninstaller(
-            agents: LaunchControl(stop: { _, _ in true }, start: { _, _ in started.value += 1 }),
+            agents: .fake(stop: { _, _ in true }, start: { _, _ in started.value += 1 }),
             beforeTrash: { _ in
                 try FileManager.default.removeItem(at: log)
                 try FileManager.default.createDirectory(at: log, withIntermediateDirectories: true)

@@ -1,5 +1,6 @@
 import AppKit
 import FaxinaCore
+import ServiceManagement
 
 /// What the app reaches outside itself, replaceable in tests.
 public struct AppEnvironment: Sendable {
@@ -24,6 +25,10 @@ public struct AppEnvironment: Sendable {
         NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0).map(\.path)
     }
     public var agents = LaunchControl.system
+    /// Whether an agent was turned off in the system settings.
+    public var isAgentBlocked: @Sendable (String) -> Bool = {
+        SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: $0)) == .requiresApproval
+    }
     /// Where developer tools are looked for. `nil` for the usual places.
     public var toolFolders: [String]?
     /// Of the disk of the home folder.

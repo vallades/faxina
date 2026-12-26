@@ -110,7 +110,9 @@ struct Sandbox: Sendable {
         environment.systemLibrary = url("system")
         environment.caskrooms = [url("Caskroom")]
         environment.appCopies = { _ in [] }
-        environment.agents = LaunchControl(stop: { _, _ in true }, start: { _, _ in })
+        environment.agents = LaunchControl(
+            stop: { _, _ in true }, start: { _, _ in }, setEnabled: { _, _ in }, source: { _ in nil }, state: { .init() })
+        environment.isAgentBlocked = { _ in false }
         return environment
     }
 }

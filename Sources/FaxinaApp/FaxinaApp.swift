@@ -130,11 +130,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard state.isActing else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = state.isMovingFiles ? "Ainda há arquivos sendo movidos." : "A limpeza ainda está rodando."
-        alert.informativeText =
-            state.isMovingFiles
-            ? "Se sair agora, os que faltam ficam onde estão."
-            : "Sair agora pode deixar uma pasta removida pela metade."
+        if state.isMovingFiles {
+            alert.messageText = "Ainda há arquivos sendo movidos."
+            alert.informativeText = "Se sair agora, os que faltam ficam onde estão."
+        } else if state.isChangingItem {
+            alert.messageText = "Um item de início ainda está mudando."
+            alert.informativeText = "Se sair agora, a mudança pode ficar pela metade."
+        } else {
+            alert.messageText = "A limpeza ainda está rodando."
+            alert.informativeText = "Sair agora pode deixar uma pasta removida pela metade."
+        }
         alert.addButton(withTitle: "Continuar")
         alert.addButton(withTitle: "Sair assim mesmo")
         // Asked from the panel, with no window: it would open behind the other apps.

@@ -172,6 +172,21 @@ Quando um app some enquanto a tela está aberta, as sobras dele aparecem, mas de
 
 Sem o Acesso Total ao Disco, `Containers` e `Group Containers` não são nem consultados, porque o macOS perguntaria a cada app. A tela avisa.
 
+## Itens de início
+
+`LaunchItemScanner` lê os arquivos de `~/Library/LaunchAgents`, `/Library/LaunchAgents` e `/Library/LaunchDaemons` e pergunta ao `launchctl` o que está ligado e rodando. Só lê. O que os apps registram direto no macOS não tem como ser listado; a tela leva aos Ajustes do Sistema.
+
+`LaunchItemSwitch` liga e desliga só os agentes da pasta da pessoa, com `launchctl disable` e `enable`. O macOS guarda a escolha, inclusive depois de reiniciar, e nenhum arquivo é alterado ou apagado. Desligar pede confirmação, porque também para o que está rodando (`bootout`).
+
+Antes de mudar, o arquivo é lido de novo: se não for o mesmo que a tela mostrou, nada acontece. Também não, se o que está carregado com aquele nome veio de outro lugar, como de dentro de um app. Ficam só para leitura:
+
+- os de `/Library`, que valem para todos os usuários;
+- os que usam o mesmo nome de outro item, porque desligar um desligaria os dois. Contam também os arquivos protegidos e os que são links, lidos só para saber o nome; se algum não puder ser lido, a Faxina não mexe em nenhum;
+- os que usam um nome do sistema, porque o pedido valeria para o item verdadeiro;
+- os desligados nos Ajustes do Sistema, que só a pessoa liga, por lá.
+
+Um agente é avisado como órfão quando o programa que ele abre não existe mais. Num disco desconectado, não. Cada mudança é gravada no histórico antes e depois; sem histórico, nada muda.
+
 ## Verificação inteligente
 
 O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha. A medida das Lixeiras não dá para corrigir assim: depois de uma remoção, o cartão pede para verificar de novo.
