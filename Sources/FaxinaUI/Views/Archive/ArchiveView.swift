@@ -18,6 +18,11 @@ struct ArchiveView: View {
                         .buttonStyle(CapsuleButtonStyle())
                         .padding(.top, 10)
                 }
+                if model.unfinished != nil {
+                    Button("Continuar essa cópia") { Task { await model.resumeUnfinished() } }
+                        .buttonStyle(CapsuleButtonStyle(prominent: true))
+                        .padding(.top, 10)
+                }
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -50,6 +55,12 @@ struct ArchiveView: View {
             ArchiveRemovedView(state: state, copy: copy, isInDoubt: removal.doubt != nil)
         case .stopped(let review, let reason, let leftover):
             ArchiveStoppedView(model: model, review: review, reason: reason, leftover: leftover)
+        case .list:
+            ArchiveListView(model: model)
+        case .verifying(let record):
+            ArchiveProgressView(
+                model: model, title: "Conferindo “\(DisplayText.printable(record.name))”…", stop: "Parar",
+                note: "Cada arquivo é lido do HD e comparado com o que foi copiado. Nada é alterado.")
         }
     }
 
@@ -113,10 +124,14 @@ private struct ArchiveChoiceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ScreenHeader(
-                title: "Arquivar",
-                subtitle: "Leva um arquivo ou uma pasta para um HD externo e confere a cópia, byte por byte. "
-                    + "O original só sai do Mac depois, se você confirmar.")
+            HStack(alignment: .top, spacing: 12) {
+                ScreenHeader(
+                    title: "Arquivar",
+                    subtitle: "Leva um arquivo ou uma pasta para um HD externo e confere a cópia, byte por byte. "
+                        + "O original só sai do Mac depois, se você confirmar.")
+                Spacer(minLength: 0)
+                Button("Já arquivados") { model.showList() }.buttonStyle(CapsuleButtonStyle())
+            }
             step(
                 1, "O que arquivar", model.source.map { DisplayText.path($0.path) } ?? "Um arquivo ou uma pasta do Mac.",
                 chosen: model.source != nil, button: model.source == nil ? "Escolher…" : "Trocar…"
@@ -347,6 +362,8 @@ private struct ArchiveStoppedView: View {
     let reason: String?
     let leftover: String
 
+    private var canResume: Bool { model.canResume(review, leftover) }
+
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "externaldrive.badge.exclamationmark")
@@ -367,6 +384,8 @@ private struct ArchiveStoppedView: View {
                 Text(
                     leftover == review.destination
                         ? "Religue o HD e abra a cópia para ver se está tudo lá. Não remova o original antes disso."
+                        : canResume
+                        ? "Dá para continuar de onde parou, agora ou depois, em Já arquivados. Se não quiser mais, apague essa pasta no Finder."
                         : "A Faxina não apaga nada do HD. Para copiar de novo com o mesmo nome, apague isso no Finder."
                 )
                     .font(.system(size: 12))
@@ -375,14 +394,18 @@ private struct ArchiveStoppedView: View {
             .card(padding: 18)
             HStack(spacing: 10) {
                 Button("Mostrar no HD") { ArchiveFinder.show(leftover) }.buttonStyle(CapsuleButtonStyle())
-                Button("Voltar") { model.tryAgain() }.buttonStyle(CapsuleButtonStyle(prominent: true))
+                Button("Voltar") { model.tryAgain() }.buttonStyle(CapsuleButtonStyle(prominent: !canResume))
+                if canResume {
+                    Button("Continuar a cópia") { Task { await model.resumeStopped() } }
+                        .buttonStyle(CapsuleButtonStyle(prominent: true))
+                }
             }
         }
         .padding(24)
     }
 }
 
-@MainActor private enum ArchiveFinder {
+@MainActor enum ArchiveFinder {
     /// Only opens the Finder there: nothing is changed.
     static func show(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

@@ -27,6 +27,9 @@ public struct AppEnvironment: Sendable {
     public var agents = LaunchControl.system
     /// What is known of the disk that holds an open folder.
     public var archiveVolume: @Sendable (Int32) -> ArchiveVolume? = { ArchiveVolume.read($0) }
+    /// Where each external disk is, by its identifier.
+    public var archiveDisks: @Sendable () -> [String: String] = { ArchiveVolume.connected() }
+    public var archives: ArchiveStore
     /// The only use of the network.
     public var updates = UpdateFetcher.live
     /// Whether an agent was turned off in the system settings.
@@ -111,6 +114,7 @@ public struct AppEnvironment: Sendable {
         self.identity = identity
         // These follow the home folder, so that a test never writes in the real one.
         monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
+        archives = ArchiveStore(fileURL: home.appendingPathComponent(".faxina/archives.json"))
         alertStore = AlertStore(fileURL: home.appendingPathComponent(".faxina/alerts.json"))
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
