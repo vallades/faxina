@@ -187,6 +187,27 @@ Antes de mudar, o arquivo é lido de novo: se não for o mesmo que a tela mostro
 
 Um agente é avisado como órfão quando o programa que ele abre não existe mais. Num disco desconectado, não. Cada mudança é gravada no histórico antes e depois; sem histórico, nada muda.
 
+## Atualizações
+
+É a única parte da Faxina que usa a internet, e só quando a pessoa clica em Procurar. A tela diz antes quem será consultado e o que cada um fica sabendo. A verificação agendada não consulta nada, e o resultado não é gravado.
+
+| Origem | Como a Faxina sabe | Quem é consultado |
+|---|---|---|
+| App Store | o app tem o recibo da loja | a Apple, com os identificadores desses apps e o país |
+| Feed do app | o endereço está no `Info.plist` | o mesmo servidor que o app consulta |
+| Homebrew | há um registro em `Caskroom` | o Homebrew baixa a lista de versões; quem compara é o Mac |
+| Nenhuma | | ninguém: aparece só a versão instalada |
+
+`UpdateFetcher` é o único componente de rede. Só aceita `https`, na porta padrão, e recusa endereços numéricos e nomes de rede local. O nome não é resolvido antes, então um nome público que aponte para dentro da rede passa pela regra; sem um certificado válido, a conexão não se completa. Redirecionamentos seguem a mesma regra e, na consulta à Apple, só vão para `apple.com`. Não envia cookies, senhas, idioma nem o nome da Faxina, e limita tempo e tamanho.
+
+`UpdateAnswers` lê as respostas como dado: aceita só versões curtas, com letras, números e poucos sinais, e recusa XML com entidades internas; as externas nunca são lidas. Nenhum endereço que venha numa resposta é aberto. Nada é baixado nem instalado: os botões abrem a App Store ou o app, ou copiam o comando do Homebrew.
+
+O Homebrew roda com `HOMEBREW_NO_AUTO_UPDATE` e `HOMEBREW_FORCE_API_AUTO_UPDATE`: renova a lista de versões, sem atualizar a si mesmo. Raramente, o próprio Homebrew pode baixar uma ferramenta de que precisa para funcionar.
+
+**"Em dia" só com prova.** Se o app não diz a própria versão, se a lista tem algo que a Faxina não entende, se só cita versões antigas ou se o Homebrew usou uma lista guardada por falta de rede, a tela diz que não verificou. Quando o Homebrew só não cita um app, é isso que aparece.
+
+Se aparecer alguém novo para consultar desde o aviso, como um app recém-instalado, a tela mostra a lista outra vez e espera outro clique.
+
 ## Verificação inteligente
 
 O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, uma de cada vez, e lê o que elas têm agora. Por isso o resumo acompanha o que é limpo ou movido depois, e não existe uma segunda lista para ficar velha. A medida das Lixeiras não dá para corrigir assim: depois de uma remoção, o cartão pede para verificar de novo.

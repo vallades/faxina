@@ -113,7 +113,7 @@ struct ToolRunner: Sendable {
     /// - Parameter network: when false, downloads are sent to a port where nobody answers.
     func run(
         _ program: String, _ arguments: [String], in directory: String, limit: Limit,
-        network: Bool = false, extra: [String: String] = [:]
+        network: Bool = false, extra: [String: String] = [:], isCancelled: (() -> Bool)? = nil
     ) throws -> ProcessRunner.Output {
         let own = ProcessInfo.processInfo.environment
         var environment = [
@@ -144,7 +144,9 @@ struct ToolRunner: Sendable {
                 executableURL: URL(fileURLWithPath: program), arguments: arguments, environment: environment,
                 directory: URL(fileURLWithPath: directory, isDirectory: true), timeout: timeout,
                 // Time to put away what it has in hand.
-                grace: limit == .command ? 5 : 0)
+                grace: limit == .command || isCancelled != nil ? 5 : 0, isCancelled: isCancelled)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch ProcessRunner.Failure.timedOut {
             throw ToolError("o \(name) não terminou em \(Int(timeout.rounded(.up))) s e foi interrompido")
         } catch ProcessRunner.Failure.unreadable(let code) {

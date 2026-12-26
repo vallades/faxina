@@ -5,6 +5,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Atualizações**: mostra quais apps têm versão nova e de onde ela vem: App Store, feed do próprio app ou Homebrew. Só usa a internet quando você clica em Procurar, e diz antes quem será consultado. Não baixa nem instala nada.
 - Tela **Itens de início**: mostra o que abre com o Mac ou de tempos em tempos. Liga e desliga os agentes da sua pasta, sem apagar nada, e avisa quando o programa de um deles não existe mais. Os do sistema aparecem só para leitura.
 - Tela **Desinstalar**: o app vai para a Lixeira junto com o que deixou pelo Mac. Só vem marcado o que tem o identificador exato do app; pastas em que só o nome confere vêm desmarcadas. O que outro app instalado também usa fica. Apps abertos, da Apple ou que instalam partes no sistema não saem por aqui.
 - **Verificação agendada**, desligada até você ligar: faz a verificação inteligente uma vez por semana ou por dia, na hora escolhida. Só lê. Por padrão, só na tomada; se o Mac estava dormindo, verifica uma vez ao voltar. Não mexe em telas com algo marcado e deixa os duplicados de fora. O que ela achar aparece em Alertas.

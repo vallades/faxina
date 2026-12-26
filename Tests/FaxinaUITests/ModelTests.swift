@@ -113,6 +113,7 @@ struct Sandbox: Sendable {
         environment.agents = LaunchControl(
             stop: { _, _ in true }, start: { _, _ in }, setEnabled: { _, _ in }, source: { _ in nil }, state: { .init() })
         environment.isAgentBlocked = { _ in false }
+        environment.updates = .none
         return environment
     }
 }

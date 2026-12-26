@@ -90,6 +90,33 @@ struct AppCatalog: Sendable {
             groups: Set(([app.path] + inner).flatMap(Self.groups)).sorted())
     }
 
+    /// What tells where an app updates itself.
+    struct UpdateInfo: Sendable, Equatable {
+        var path: String
+        var name: String
+        var bundleID: String
+        var version: String
+        /// The number that the feed compares with.
+        var build: String
+        var isFromAppStore: Bool
+        var feed: URL?
+        var cask: String?
+    }
+
+    func updateInfo() -> [UpdateInfo] {
+        let casks = casks()
+        return InstalledApp.all(in: applications, exclusions).map { app in
+            let info = Self.info(app.path)
+            let build = info["CFBundleVersion"] as? String
+            let version = info["CFBundleShortVersionString"] as? String
+            return UpdateInfo(
+                path: app.path, name: app.name, bundleID: app.bundleID, version: version ?? build ?? "",
+                build: build ?? version ?? "",
+                isFromAppStore: access(app.path + "/Contents/_MASReceipt/receipt", F_OK) == 0,
+                feed: (info["SUFeedURL"] as? String).flatMap(URL.init(string:)), cask: casks[SafetyFS.folded([app.path])[0]]?.name)
+        }
+    }
+
     // MARK: - Names that may become part of a path
 
     /// Letters, digits, dots, hyphens and underscores, with at least one dot inside.

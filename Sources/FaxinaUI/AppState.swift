@@ -9,6 +9,7 @@ public final class AppState {
     public let tools: ToolsModel
     public let uninstall: UninstallModel
     public let launchItems: LaunchItemsModel
+    public let updates: UpdatesModel
     public let files: LargeFilesModel
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
@@ -45,6 +46,7 @@ public final class AppState {
         tools = ToolsModel(environment: environment)
         uninstall = UninstallModel(environment: environment)
         launchItems = LaunchItemsModel(environment: environment)
+        updates = UpdatesModel(environment: environment)
         files = LargeFilesModel(environment: environment)
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
@@ -70,6 +72,7 @@ public final class AppState {
             tools.reset()
             uninstall.reset()
             launchItems.reset()
+            updates.reset()
             movers.forEach { $0.reset() }
             trash.reset()
             alerts.forgetTrash()
@@ -178,6 +181,6 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, launchItems, live, battery, network
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, launchItems, updates, live, battery, network
     case alerts, history, settings
 }

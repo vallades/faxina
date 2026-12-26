@@ -90,7 +90,7 @@ extension Screen {
         switch self {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
-        case .uninstall, .launchItems: .rose
+        case .uninstall, .launchItems, .updates: .rose
         case .diskMap, .network: .blue
         case .junk, .battery: .green
         case .live: .teal

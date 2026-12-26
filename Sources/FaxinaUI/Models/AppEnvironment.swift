@@ -25,6 +25,8 @@ public struct AppEnvironment: Sendable {
         NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0).map(\.path)
     }
     public var agents = LaunchControl.system
+    /// The only use of the network.
+    public var updates = UpdateFetcher.live
     /// Whether an agent was turned off in the system settings.
     public var isAgentBlocked: @Sendable (String) -> Bool = {
         SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: $0)) == .requiresApproval
