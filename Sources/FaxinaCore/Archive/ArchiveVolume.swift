@@ -64,6 +64,11 @@ public struct ArchiveVolume: Sendable, Equatable {
         path == other.path && device == other.device && uuid == other.uuid && format == other.format
     }
 
+    /// Of the disk where `path` is now.
+    static func uuid(of path: String) -> String? {
+        try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+    }
+
     /// Of the disk that holds an open folder: a path may lead somewhere else by the time
     /// it is used. `nil` when macOS does not say enough to trust it.
     public static func read(_ folder: Int32) -> ArchiveVolume? {

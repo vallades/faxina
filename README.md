@@ -30,10 +30,10 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Itens de início: ligar e desligar os seus | ✅ pronto |
 | Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto |
 | Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto |
+| Arquivar em HD externo: copia, confere e só então, com outra confirmação, tira o original | ✅ pronto |
 
 ## Para onde vai
 
-- **Arquivamento:** copiar projetos de mídia entregues para um HD externo, conferir a cópia e só então mandar o original para a Lixeira.
 - **Assistentes (opcional):** servidor MCP que só lê e monta planos.
 - **Instalador** para quem não compila.
 

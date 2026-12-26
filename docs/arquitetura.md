@@ -221,6 +221,13 @@ Se aparecer alguém novo para consultar desde o aviso, como um app recém-instal
 
 Se qualquer passo falhar, o que foi copiado continua no HD em `<nome>.copiando`. A Faxina não apaga nada lá.
 
+**Continuar uma cópia.** A pasta `.copiando` leva um atributo com o identificador da cópia. Só uma pasta com ele pode ser retomada, depois da mesma checagem e da mesma pergunta.
+
+- O que já está lá é comparado com o original, byte a byte. O que for igual fica, e um arquivo pela metade é completado a partir do ponto em que parou.
+- Um trecho só é regravado se, dali até o fim, só houver zeros: espaço que o disco reservou e não chegou a gravar. Qualquer outro conteúdo diferente interrompe a cópia, sem regravar nada.
+- Um item que não está no original impede a retomada, para não ser entregue como se fosse dele. No fim, em toda cópia, os nomes no HD têm de ser exatamente os do original, sem nenhum a mais ou a menos: um disco que não diferencia maiúsculas pode ter juntado dois itens.
+- Os passos 3, 4 e 5 valem para tudo, inclusive para o que já estava lá.
+
 O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas e SHA-256. Não cita o Mac, o usuário nem para onde os links apontam, só o SHA-256 desse destino.
 
 `ArchiveRemover` leva o original para a Lixeira, e não confia em nada do momento da cópia:
@@ -231,6 +238,18 @@ O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas
 4. A leitura demora, e algo pode mudar depois de lido. Por isso a Faxina anota como cada item estava (tamanho, datas, inode) ao lê-lo, nos dois lados, e olha todos de novo logo antes de mover.
 5. Se algo estiver protegido, em uso, ou tiver mudado, o original fica. O mesmo vale para uma cópia incompleta, para o histórico que não pôde ser gravado e para quem pede para parar, até o último instante.
 6. A mudança para a Lixeira passa pelo mesmo `Remover` do resto do app.
+
+**Já arquivados.** `ArchiveStore` guarda a lista em `~/.faxina/archives.json`: de onde veio (caminho e identificador do disco), o nome, o HD (nome e identificador), a pasta, o tamanho e as datas. O registro é gravado antes do primeiro byte, para a lista conhecer também uma cópia que o app não viu terminar. Se o arquivo não for o que a Faxina gravou, ela não o altera e a cópia segue sem a lista.
+
+`ArchiveShelf` acha o disco pelo identificador, confere o manifesto pelo SHA-256 guardado e lê tudo de novo. Só diz que a cópia está diferente depois de comparar:
+
+- Disco desligado, cópia movida ou renomeada, ou manifesto ausente não contam como defeito.
+- Um erro de leitura com o disco ligado fica anotado como erro do HD.
+- O `.DS_Store` não conta. Em exFAT e FAT32, os arquivos `._nome` também não, porque o macOS os regrava sozinho.
+
+Remover o original mais tarde passa pelo mesmo `ArchiveRemover`, que relê também o original inteiro. Dois discos podem ter o mesmo nome e trocar de lugar, então o original tem de estar no disco de onde a cópia saiu, e nunca no disco da cópia.
+
+Se o app fechar, ou o disco sumir, logo depois de a cópia receber o nome final, a lista a mostra como não terminada. **Continuar a cópia** percebe isso, lê tudo de novo e corrige a lista.
 
 O que cada formato não guarda:
 

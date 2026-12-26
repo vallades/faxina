@@ -62,14 +62,15 @@ public struct Archiver: Sendable {
     /// Read only. Says what would be copied, and throws `ArchiveError` when it cannot be.
     public func review(_ request: ArchiveRequest) throws -> ArchiveReview { try check.review(request) }
 
-    /// Copies what was confirmed. Until everything was read back and matches, the copy
+    /// Copies what was confirmed, going on from an earlier copy when that is what was
+    /// asked. `id` is the one a new copy gets. Until everything was read back and matches, the copy
     /// stays in a folder whose name says it is not finished. Nothing is ever removed:
     /// neither the original nor what an interrupted copy leaves on the disk.
     ///
     /// Throws `ArchiveError`. When the task is cancelled, `ArchiveError.stopped` if there is
     /// something on the disk, and `CancellationError` if nothing was written.
     public func copy(
-        _ confirmed: ArchiveReview, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
+        _ confirmed: ArchiveReview, id: String = UUID().uuidString, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
     ) throws -> ArchiveCopy {
         let startedAt = Date()
         var review = try check.review(confirmed.request)
@@ -82,7 +83,7 @@ public struct Archiver: Sendable {
         guard review == confirmed else { throw ArchiveError.refused("O original mudou depois da conferência. Confira de novo.") }
         review.volume = volume
 
-        let id = UUID().uuidString
+        let id = review.request.resuming ?? id
         var entry = HistoryEntry(
             date: startedAt, operationID: id, planID: Self.planID, ruleID: Self.planID, path: review.request.source,
             action: .archive, size: review.size, outcome: .started, detail: "para \(review.destination)")
@@ -115,7 +116,7 @@ public struct Archiver: Sendable {
             return finished
         } catch let error as CancellationError {
             try? end(.failed, "Cópia cancelada. O original não foi tocado.")
-            guard hasWritten else { throw error }
+            guard hasWritten || review.request.resuming != nil else { throw error }
             throw ArchiveError.stopped(leftover: review.workFolder)
         } catch let unconfirmed as Unconfirmed {
             try? end(.failed, unconfirmed.message)
@@ -144,20 +145,26 @@ public struct Archiver: Sendable {
         guard let now = volume(folder), now.isSame(as: review.volume) else {
             throw ArchiveError.refused("O disco não é mais o que foi conferido. Confira de novo.")
         }
-        guard mkdirat(folder, workName, S_IRWXU) == 0 else {
-            if errno == EEXIST { throw ArchiveError.leftover(review.workFolder) }
+        let isResuming = request.resuming != nil
+        guard isResuming || mkdirat(folder, workName, S_IRWXU) == 0 else {
+            if errno == EEXIST { throw ArchiveError.leftover(review.workFolder, id: nil) }
             throw ArchiveError.refused("Não foi possível gravar no HD: \(SystemMessage.describe(errno: errno)).")
         }
         didWrite()
         let work = openat(folder, workName, flags | O_NOFOLLOW)
         guard work >= 0 else { throw ArchiveCopier.disk(errno, workName) }
         defer { close(work) }
+        if isResuming {
+            guard ArchiveCheck.mark(on: work) == id else { throw ArchiveCopier.notTheSame(workName) }
+        } else {
+            ArchiveCheck.setMark(id, on: work)
+        }
 
         let source = try ArchiveSource(path: request.source)
         guard source.identity == review.identity else { throw ArchiveCopier.changed(request.name) }
         let copier = ArchiveCopier(
             source: source, name: request.name, volume: review.volume, work: work, total: review.size, hooks: hooks,
-            progress: progress)
+            isResuming: isResuming, progress: progress)
         let copied = try copier.copy()
         try sync(review.volume, folder)
 
@@ -167,16 +174,18 @@ public struct Archiver: Sendable {
             done += count
             progress(ArchiveProgress(phase: .verifying, done: done, total: review.size * 2, item: item))
         })
+        try ArchiveCopier.checkNothingElse(
+            at: review.workFolder + "/" + request.name, than: copied.items, isNative: review.volume.isNative)
         try ArchiveCopier.compare(source, with: copied.items, stamps: copied.stamps, since: startedAt)
 
         let manifest = try writeManifest(
             ArchiveManifest(id: id, name: request.name, createdAt: startedAt, items: copied.items),
-            named: request.name + ArchiveManifest.suffix, in: work)
+            named: request.name + ArchiveManifest.suffix, in: work, replacing: isResuming)
         hooks.willPublish()
         try Task.checkCancellation()
         try publish([request.name, request.name + ArchiveManifest.suffix], from: work, to: folder, review.volume)
         // Stays when the Finder left something of its own there.
-        _ = unlinkat(folder, workName, AT_REMOVEDIR)
+        if unlinkat(folder, workName, AT_REMOVEDIR) != 0 { ArchiveCheck.clearMark(on: work) }
         do {
             try sync(review.volume, folder)
         } catch {
@@ -187,13 +196,79 @@ public struct Archiver: Sendable {
         return (copied, manifest)
     }
 
+    /// A copy can end without the list knowing: the app or the disk may go away right after
+    /// it gets its name. Reads it all again and returns what to write down, or `nil` when it
+    /// really did not end. Changes nothing but the name of the manifest, when that is all
+    /// that was missing.
+    ///
+    /// Throws `ArchiveError` when it ended and is not right, or `CancellationError`.
+    public func settle(
+        _ record: ArchiveRecord, on mount: String, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
+    ) throws -> ArchiveRecord? {
+        guard record.finishedAt == nil, let place = try ArchiveShelf(volume: volume).open(record, on: mount) else {
+            return nil
+        }
+        do {
+            guard try place.holds(record.name) else { return nil }
+            if try !place.holds(record.name + ArchiveManifest.suffix) {
+                guard try nameManifest(of: record, in: place) else { return nil }
+            }
+            // Of something else with this name: the copy will ask for another one.
+            guard let found = try? ArchivePlace.manifest(of: record.id, named: record.name, in: place.descriptor) else {
+                return nil
+            }
+            try ArchiveShelf.verify(found.manifest, in: place, total: record.size, progress)
+            try sync(place.volume, place.descriptor)
+            var record = record
+            record.finishedAt = Date()
+            record.checkedAt = record.finishedAt
+            record.manifestSHA256 = found.sha256
+            record.isIncomplete = found.manifest.items.contains { $0.isMissing == true || $0.isForkMissing == true }
+            record.problem = nil
+            try? history.append(HistoryEntry(
+                date: Date(), operationID: record.id, planID: Self.planID, ruleID: Self.planID, path: record.source,
+                action: .archive, size: record.size, outcome: .done, detail: "conferida depois de uma interrupção"))
+            return record
+        } catch let problem as ArchiveCopier.Problem {
+            throw ArchiveError.refused(problem.message)
+        }
+    }
+
+    /// Stopped between giving the item its name and giving the manifest its own.
+    private func nameManifest(of record: ArchiveRecord, in place: ArchivePlace) throws -> Bool {
+        let workName = record.name + ArchiveCheck.workSuffix
+        let work = openat(place.descriptor, workName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard work >= 0 else { return false }
+        defer { close(work) }
+        guard ArchiveCheck.mark(on: work) == record.id,
+            (try? ArchivePlace.manifest(of: record.id, named: record.name, in: work)) != nil
+        else { return false }
+        try publish([record.name + ArchiveManifest.suffix], from: work, to: place.descriptor, place.volume)
+        if unlinkat(place.descriptor, workName, AT_REMOVEDIR) != 0 { ArchiveCheck.clearMark(on: work) }
+        return true
+    }
+
     /// Everything was checked and has its name, and the disk failed after that.
     private struct Unconfirmed: Error { var message: String }
 
     /// Returns the digest of what was written, after reading it back.
-    private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32) throws -> String {
+    private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32, replacing: Bool) throws -> String {
         let data = try manifest.encoded()
-        let file = openat(work, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        var file = openat(work, name, flags | O_CREAT | O_EXCL, mode_t(0o644))
+        if file < 0, errno == EEXIST, replacing {
+            // The earlier copy stopped after writing its own, or while writing it.
+            file = openat(work, name, flags)
+            guard file < 0 || Self.isManifest(file, like: data) else {
+                close(file)
+                throw ArchiveCopier.notTheSame(name)
+            }
+            if file >= 0, ftruncate(file, 0) != 0 {
+                let code = errno
+                close(file)
+                throw ArchiveCopier.disk(code, name)
+            }
+        }
         guard file >= 0 else { throw ArchiveCopier.disk(errno, name) }
         defer { close(file) }
         do {
@@ -206,6 +281,16 @@ public struct Archiver: Sendable {
         } catch let failure as ArchiveFile.Failure {
             throw ArchiveCopier.disk(failure.code, name)
         }
+    }
+
+    /// Has no other name, and starts as every manifest does, or was never written.
+    private static func isManifest(_ file: Int32, like data: Data) -> Bool {
+        var info = stat()
+        guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { return false }
+        var start = [UInt8](repeating: 0, count: 16)
+        let count = pread(file, &start, start.count, 0)
+        guard count >= 0 else { return false }
+        return start[..<count].elementsEqual(data.prefix(count)) || start.allSatisfy { $0 == 0 }
     }
 
     /// The copy and its manifest get their names, or neither does.

@@ -8,16 +8,21 @@ struct ArchiveCopyQuestion: View {
     let review: ArchiveReview
     @FocusState private var cancelFocused: Bool
 
+    private var isResuming: Bool { review.request.resuming != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(
-                title: "Copiar \(ArchiveText.content(review)) para o HD?",
+                title: isResuming ? "Continuar a cópia para o HD?" : "Copiar \(ArchiveText.content(review)) para o HD?",
                 subtitle: "O original não é tocado. A remoção dele é outra pergunta, depois da cópia conferida.")
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 10) {
                         row("De", DisplayText.path(review.request.source))
                         row("Para", ArchiveText.place(review))
+                        if isResuming {
+                            row("Feito", "\(DisplayText.size(review.alreadyThere)) de \(DisplayText.size(review.size))")
+                        }
                         row("Disco", "\(DisplayText.printable(review.volume.name)), \(review.volume.formatName), \(DisplayText.size(review.volume.free)) livres")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -33,7 +38,7 @@ struct ArchiveCopyQuestion: View {
                     .buttonStyle(CapsuleButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .focused($cancelFocused)
-                Button("Copiar para o HD") { Task { await model.confirm() } }.buttonStyle(CapsuleButtonStyle(prominent: true))
+                Button(isResuming ? "Continuar a cópia" : "Copiar para o HD") { Task { await model.confirm() } }.buttonStyle(CapsuleButtonStyle(prominent: true))
             }
         }
         .archiveSheet(focus: $cancelFocused, height: 480)

@@ -14,7 +14,7 @@ limpar() {
 }
 trap limpar EXIT
 
-for formato in APFS HFS+ ExFAT "MS-DOS FAT32"; do
+for formato in APFS HFS+ ExFAT "MS-DOS FAT32" "Case-sensitive APFS"; do
     nome=${${formato// /}//+/}
     hdiutil create -quiet -size 60m -fs "$formato" -volname "$nome" "$base/$nome.dmg"
     mkdir "$base/$nome"

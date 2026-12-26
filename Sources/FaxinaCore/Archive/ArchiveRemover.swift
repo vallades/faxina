@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -154,6 +153,10 @@ public struct ArchiveRemover: Sendable {
         }
 
         let folder = try open(copy)
+        // The copy may be at the path where the original was: disks with the same name.
+        guard folder.volume.device != item.identity.device else {
+            throw ArchiveCopier.Problem(message: "O original e a cópia estão no mesmo disco, então o original fica.")
+        }
         let written = try manifest(of: copy, in: folder)
         var done: Int64 = 0
         func advance(_ count: Int64, _ item: String) {
@@ -186,40 +189,20 @@ public struct ArchiveRemover: Sendable {
         try check.checkInUse(source, toRemove: true)
     }
 
-    private final class Folder {
-        let descriptor: Int32
-        init(_ descriptor: Int32) { self.descriptor = descriptor }
-        deinit { close(descriptor) }
-    }
-
     /// The folder of the disk, that has to be on the very disk of the copy.
-    private func open(_ copy: ArchiveCopy) throws -> Folder {
-        let gone = ArchiveError.refused("O HD da cópia não está ligado ao Mac, então o original fica.")
-        let path = copy.review.request.folder
-        let descriptor = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-        guard descriptor >= 0 else { throw gone }
-        let folder = Folder(descriptor)
-        guard let now = volume(descriptor), now.isSame(as: copy.review.volume) else { throw gone }
-        return folder
+    private func open(_ copy: ArchiveCopy) throws -> ArchivePlace {
+        let place = ArchivePlace(
+            copy.review.request.folder, volume: volume, accepts: { $0.isSame(as: copy.review.volume) })
+        guard let place else { throw ArchiveError.refused("O HD da cópia não está ligado ao Mac, então o original fica.") }
+        return place
     }
 
-    /// The one written with the copy, and not another put in its place.
-    private func manifest(of copy: ArchiveCopy, in folder: Folder) throws -> ArchiveManifest {
-        let name = copy.review.request.name + ArchiveManifest.suffix
-        let file = openat(folder.descriptor, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard file >= 0 else { throw ArchiveCopier.different(name) }
-        defer { close(file) }
-        var data = Data()
-        do {
-            try ArchiveFile.read(file, isDisk: true) { data.append(contentsOf: $0) }
-        } catch let failure as ArchiveFile.Failure {
-            throw ArchiveCopier.disk(failure.code, name)
+    private func manifest(of copy: ArchiveCopy, in place: ArchivePlace) throws -> ArchiveManifest {
+        let name = copy.review.request.name
+        let found = try place.manifest(of: copy.id, named: name, sha256: copy.manifestSHA256)
+        guard !found.items.contains(where: { $0.isMissing == true || $0.isForkMissing == true }) else {
+            throw ArchiveCopier.different(name)
         }
-        guard ArchiveManifest.text(SHA256.hash(data: data)) == copy.manifestSHA256,
-            let manifest = try? JSONDecoder().decode(ArchiveManifest.self, from: data),
-            manifest.id == copy.id, manifest.name == copy.review.request.name,
-            !manifest.items.contains(where: { $0.isMissing == true || $0.isForkMissing == true })
-        else { throw ArchiveCopier.different(name) }
-        return manifest
+        return found
     }
 }
