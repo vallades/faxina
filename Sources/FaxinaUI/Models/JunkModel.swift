@@ -314,10 +314,11 @@ public final class JunkModel {
         suggested.subtract(paths)
     }
 
-    /// Another screen moved these files: they are no longer listed here. What is being
+    /// Another screen moved these files and folders: they are no longer listed here. What is being
     /// confirmed is checked again by the engine.
     func note(gone: Set<String>) {
         found?.installers.removeAll { gone.contains($0.id) }
+        found?.caches.items.removeAll { gone.contains($0.path) }
         forgetChoice(gone)
     }
 

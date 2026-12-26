@@ -15,6 +15,15 @@ public struct AppEnvironment: Sendable {
     public var volumes: @Sendable () -> [URL]
     /// Measured along with the home folder.
     public var applications: URL
+    /// `/Library`.
+    public var systemLibrary = URL(fileURLWithPath: "/Library", isDirectory: true)
+    /// Where Homebrew keeps note of the apps it installed. `nil` for the usual places.
+    public var caskrooms: [URL]?
+    /// Every place where macOS knows an app with this identifier to be.
+    public var appCopies: @Sendable (String) -> [String] = {
+        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0).map(\.path)
+    }
+    public var agents = LaunchControl.system
     /// Where developer tools are looked for. `nil` for the usual places.
     public var toolFolders: [String]?
     /// Of the disk of the home folder.

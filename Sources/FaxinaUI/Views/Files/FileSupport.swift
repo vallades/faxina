@@ -50,7 +50,7 @@ enum FileText {
         return "alterado " + since(file.modified, now: now)
     }
 
-    private static func since(_ date: Date, now: Date) -> String {
+    static func since(_ date: Date, now: Date) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: date, to: now)
         let years = parts.year ?? 0
         let months = parts.month ?? 0

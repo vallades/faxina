@@ -107,7 +107,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 ## 7. Aplicativos
 
 - [ ] Atualizações: Homebrew, App Store e feed do próprio app, mostrando a origem
-- [ ] Desinstalar com as sobras, tudo para a Lixeira
+- [x] Desinstalar com as sobras, tudo para a Lixeira
 - [ ] Itens de início: desligar os agentes do usuário; para os demais, abrir Ajustes do Sistema
 
 **Telas:** atualizações, desinstalar, itens de início. No protótipo todo item de início tem liga e desliga; o app precisa separar os que só mudam em Ajustes do Sistema.
