@@ -183,6 +183,10 @@ extension FileSandbox {
         try box.app("Applications/Outro.app", id: "org.example.outro")
         try box.file(library + "Containers/\(studio).sync/data")
         #expect(try box.item().leftovers.isEmpty)
+        try FileManager.default.removeItem(atPath: box.path("Applications/Outro.app/Contents/Helpers"))
+        #expect(try box.item().leftovers.count == 1)
+        try box.app("Applications/Outro.app/Contents/Resources/Sync.app", id: studio + ".sync")
+        #expect(try box.item().leftovers.isEmpty)
     }
 
     /// An agent is stopped by its label, which is whatever its file says.
@@ -199,11 +203,12 @@ extension FileSandbox {
         try box.agent(folder + "\(studio).open.plist", label: "x", program: "/usr/bin/open")
         try box.plist(folder + "mention.plist", ["Label": "y", "ProgramArguments": ["/usr/bin/open", "-a", "Studio.app"]])
         try box.agent(folder + "other.plist", label: "z", program: "/opt/x")
+        try box.plist(folder + "program.plist", ["Label": "w", "Program": box.path(library + "Application Support/\(studio)/helper")])
         let item = try box.item()
         #expect(box.relative(item.leftovers.map(\.path)) == [folder + "good.plist"])
         #expect(
             box.relative(item.kept.map(\.path))
-                == ["apple", "mention", studio + ".open", "same", "ssh"].map { folder + $0 + ".plist" })
+                == ["apple", "mention", studio + ".open", "program", "same", "ssh"].map { folder + $0 + ".plist" })
         #expect(["", "a b", "a/b", "a\nb"].allSatisfy { !LaunchControl.Job.isLabel($0) })
         #expect(LaunchControl.file(inAnswer: "gui/501/x = {\n\tactive count = 1\n\tpath = /a/b c.plist\n\t\tpath = /z\n") == "/a/b c.plist")
         #expect(LaunchControl.file(inAnswer: "x = {\n\tpath = (submitted by x)\n") == nil)
@@ -530,7 +535,7 @@ extension FileSandbox {
         let uninstaller = box.uninstaller(agents: .fake(stop: { label, _ in stopped.value.append(label); return true }, start: { _, _ in }))
         let results = uninstaller.apply(try uninstaller.review([box.choice(now)]))
         #expect(results.rows.count == 12 && results.rows.allSatisfy { if case .trashed = $0.outcome { true } else { false } })
-        #expect(stopped.value == [studio + ".helper"])
+        #expect(Set(stopped.value) == [studio + ".helper"])
         #expect(box.exists(library + "Caches/\(studio).pro") && !box.exists(library + "Caches/\(studio)"))
         #expect(try box.apps().refresh(try box.item("Applications/Studio Pro.app").app) != nil)
     }
@@ -593,12 +598,69 @@ extension FileSandbox {
         let box = try FileSandbox()
         defer { box.remove() }
         try box.fill()
-        let last = box.path(library + "Application Support/\(studio)/last")
+        let last = box.path(library + "Caches/\(studio)/last"), preferences = box.path(library + "Preferences/\(studio).plist")
         let uninstaller = box.uninstaller(
-            agents: LaunchControl.fake(
-                stop: { _, _ in try Data("fim".utf8).write(to: URL(fileURLWithPath: last)); return true }, start: { _, _ in }))
+            agents: .fake(stop: { _, _ in
+                try Data("fim".utf8).write(to: URL(fileURLWithPath: last))
+                // Another file in its place, as macOS writes it.
+                try Data("fim".utf8).write(to: URL(fileURLWithPath: preferences), options: .atomic)
+                return true
+            }))
         let results = uninstaller.apply(try uninstaller.review([box.choice(try box.item())]))
         #expect(results.rows.count == 13 && results.rows.allSatisfy(isTrashed) && results.notes.isEmpty)
+    }
+
+    /// It may be work of the person, saved with the question on screen.
+    @Test func workSavedWhileAskingStays() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.fill()
+        let uninstaller = box.uninstaller()
+        let review = try uninstaller.review([box.choice(try box.item())])
+        let data = library + "Application Support/\(studio)"
+        try box.file(data + "/novo-projeto")
+        let results = uninstaller.apply(review)
+        #expect(results.rows.filter(isRefused).map(\.path) == [box.path(data)] && box.exists(data + "/novo-projeto"))
+    }
+
+    /// An update puts the app back, as another folder: its agent has to be running.
+    @Test func theAgentStartsAgainForTheAppThatCameBack() throws {
+        for whileStopping in [true, false] {
+            let box = try FileSandbox()
+            defer { box.remove() }
+            try box.fill()
+            let started = Box<[String]>([])
+            let app = box.path(studioApp), agent = box.path(library + "LaunchAgents/\(studio).helper.plist")
+            let replace: @Sendable () -> Void = {
+                try? FileManager.default.removeItem(atPath: app)
+                try? FileManager.default.createDirectory(atPath: app, withIntermediateDirectories: true)
+            }
+            let uninstaller = box.uninstaller(
+                agents: .fake(
+                    stop: { _, _ in
+                        if whileStopping { replace() }
+                        return true
+                    }, start: { label, _ in started.value.append(label) }),
+                willMove: { if !whileStopping, $0 != app { replace() } })
+            let results = uninstaller.apply(try uninstaller.review([box.choice(try box.item())]))
+            #expect(started.value == [studio + ".helper"] && results.notes.isEmpty, "\(whileStopping)")
+            #expect(FileManager.default.fileExists(atPath: agent) && box.exists(studioApp))
+        }
+    }
+
+    @Test func withTheAppGoneTheAgentStopsBeforeTheRest() throws {
+        let box = try FileSandbox()
+        defer { box.remove() }
+        try box.fill()
+        var item = try box.item()
+        try FileManager.default.removeItem(atPath: box.path(studioApp))
+        item = try #require(try box.apps().refresh(item.app))
+        let order = Box<[String]>([])
+        let uninstaller = box.uninstaller(
+            agents: .fake(stop: { _, _ in order.value.append("stop"); return order.value.count == 1 }, start: { _, _ in order.value.append("start") }),
+            willMove: { _ in order.value.append("move") })
+        let results = uninstaller.apply(try uninstaller.review([box.choice(item)]))
+        #expect(results.rows.count == 12 && results.rows.allSatisfy(isTrashed) && order.value.first == "stop" && !order.value.contains("start"))
     }
 
     @Test func anAgentStartsAgainOnlyIfItWasRunningAndTheAppStayed() throws {

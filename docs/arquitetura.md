@@ -162,7 +162,7 @@ O que vem do app (identificador, nome, direitos da assinatura) é tratado como d
 **A ordem:**
 
 1. Depois da confirmação, o app é procurado de novo. Se mudou, se está aberto ou se agora tem partes no sistema, nada acontece.
-2. Os agentes marcados param, com `launchctl bootout`, e só se o que está rodando com aquele nome veio daquele arquivo. O que eles gravam ao parar é levado em conta.
+2. Os agentes marcados param, com `launchctl bootout`, e só se o que está rodando com aquele nome veio daquele arquivo. O que eles gravam ao parar em caches, preferências e logs é levado em conta. Uma mudança nos dados do app não: pode ser trabalho seu, salvo com a pergunta na tela, então eles ficam e podem ser conferidos de novo.
 3. O app vai para a Lixeira. Se ele não sair, as sobras ficam e os agentes que estavam rodando voltam.
 4. As sobras vão uma a uma. Antes de cada uma, a Faxina confere se o app continua fora, se ela ainda é proposta, se é a mesma que foi mostrada e se nada a usa. Se uma atualização puser o app de volta, o resto fica.
 

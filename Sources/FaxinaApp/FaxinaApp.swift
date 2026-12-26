@@ -130,7 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard state.isActing else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        if state.isMovingFiles {
+        if state.isUninstalling {
+            alert.messageText = "Um app ainda está sendo desinstalado."
+            alert.informativeText = "Se sair agora, o que falta fica onde está, e um agente do app pode ficar parado até você entrar de novo no Mac."
+        } else if state.isMovingFiles {
             alert.messageText = "Ainda há arquivos sendo movidos."
             alert.informativeText = "Se sair agora, os que faltam ficam onde estão."
         } else if state.isChangingItem {
