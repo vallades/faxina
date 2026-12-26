@@ -55,7 +55,8 @@ private struct Conversation {
     }
 }
 
-@Suite struct ServerTests {
+/// One at a time: some of them hold the threads that Swift gives to tasks, which are few.
+@Suite(.serialized) struct ServerTests {
     @Test func theCurrentRevision() async throws {
         let box = try Sandbox()
         defer { box.remove() }
