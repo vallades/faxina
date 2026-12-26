@@ -21,6 +21,12 @@ public final class JunkModel {
 
     public private(set) var phase: Phase = .idle
     public private(set) var found: JunkScanResult?
+    /// When the search that gave `found` ended.
+    private(set) var foundAt: Date?
+    /// What came chosen from the search, and is still listed.
+    private var suggested: Set<String> = []
+    /// What is chosen is not what came chosen.
+    var isEdited: Bool { selection != suggested }
     /// Paths of the chosen caches, folders of logs and installers, open apps included: they count again once closed.
     private var selection: Set<String> = []
     /// Paths of the caches whose app is open.
@@ -76,6 +82,7 @@ public final class JunkModel {
         let run = start(.scanning)
         found = nil
         selection = []
+        suggested = []
         open = []
         stale = []
         do {
@@ -89,11 +96,13 @@ public final class JunkModel {
             // With nothing else to show, the reason is all there is to say.
             if result.isEmpty, let error = result.cacheError { throw error }
             found = result
+            foundAt = Date()
             needsAccess = result.cacheError == .needsAccess
             errorMessage = result.cacheError.map { message(for: $0) }
             open = Set(result.caches.items.filter(isOpen).map(\.path))
             // Only what the app surely creates again comes chosen.
-            selection = Set(result.caches.items.filter { $0.action == .delete && !open.contains($0.path) }.map(\.path))
+            suggested = Set(result.caches.items.filter { $0.action == .delete && !open.contains($0.path) }.map(\.path))
+            selection = suggested
             phase = .results
         } catch {
             guard run == generation else { return }
@@ -165,12 +174,12 @@ public final class JunkModel {
                 if again.seenAt > found?.caches.items[index].seenAt ?? .distantPast { found?.caches.items[index] = again }
             } else {
                 found?.caches.items.remove(at: index)
-                selection.remove(item.path)
+                forgetChoice([item.path])
             }
         } catch {
             guard case .results = phase else { return }
             stale.remove(item.path)
-            selection.remove(item.path)
+            forgetChoice([item.path])
             errorMessage = message(for: error)
         }
     }
@@ -291,23 +300,25 @@ public final class JunkModel {
     private func finish(_ review: JunkReview, _ results: JunkResults) {
         found = nil
         selection = []
+        suggested = []
         phase = .done(
             review, results, stoppedEarly: results.failure != nil || results.count < review.count)
         onCleaned(
             Set(
-                results.rows.filter {
-                    switch $0.outcome {
-                    case .trashed, .partial, .deleted: true
-                    case .refused, .failed: false
-                    }
-                }.map(\.path)))
+                results.rows.filter(\.outcome.didRemove).map(\.path)))
+    }
+
+    /// Not the doing of the person, so it does not count as a choice.
+    private func forgetChoice(_ paths: Set<String>) {
+        selection.subtract(paths)
+        suggested.subtract(paths)
     }
 
     /// Another screen moved these files: they are no longer listed here. What is being
     /// confirmed is checked again by the engine.
     func note(gone: Set<String>) {
         found?.installers.removeAll { gone.contains($0.id) }
-        selection.subtract(gone)
+        forgetChoice(gone)
     }
 
     /// Chosen items with no result. Results come in the order of the items.
@@ -318,6 +329,11 @@ public final class JunkModel {
             + review.installers.items.dropFirst(results.installers.count).map(\.path)
         return review.refused.map { ($0.path, $0.reason) }
             + missed.map { ($0, "Não processado: a limpeza parou antes.") }
+    }
+
+    /// Every confirmed item went, and none was refused.
+    static func isClean(_ review: JunkReview, _ results: JunkResults, stoppedEarly: Bool) -> Bool {
+        !stoppedEarly && results.count > 0 && kept(review, results).isEmpty && results.rows.allSatisfy(\.outcome.isDone)
     }
 
     /// Gives up what has not acted yet.
@@ -342,6 +358,7 @@ public final class JunkModel {
         cleaner = nil
         found = nil
         selection = []
+        suggested = []
         open = []
         stale = []
     }

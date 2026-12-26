@@ -53,6 +53,9 @@ public final class DuplicatesModel: FileMoveModel {
     }
 
     override var hasResults: Bool { result != nil }
+    override var hasChoice: Bool {
+        result?.groups.contains { selection.contains($0.id) || keeper(of: $0) != $0.files[0] } == true
+    }
 
     override func forgetResults() {
         result = nil

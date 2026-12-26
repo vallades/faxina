@@ -18,17 +18,25 @@ public struct DependencyScanner: Sendable {
     }
 
     /// Read only. Never modifies anything on disk.
+    /// Throws `CancellationError` when the task is cancelled, never part of a plan.
     public func scan(
         now: Date = Date(),
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> Plan {
         let reporter = ProgressReporter(progress)
         // The work blocks on the file system and on git: keep it off the cooperative pool.
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: run(now: now, progress: reporter))
+        let plan = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: run(now: now, progress: reporter))
+                }
             }
+        } onCancel: {
+            reporter.cancel()
         }
+        // What was cut short has unread folders in it.
+        if reporter.isCancelled { throw CancellationError() }
+        return plan
     }
 }
 
@@ -92,7 +100,8 @@ extension DependencyScanner {
                 skipped.append(
                     Skipped(
                         path: item.match.path,
-                        reason: "Não foi possível determinar a última atividade do projeto."))
+                        reason: "Não foi possível determinar a última atividade do projeto.",
+                        unread: (project?.errors ?? 1) > 0))
                 continue
             }
             guard newest < cutoff else {
@@ -112,6 +121,7 @@ extension DependencyScanner {
         progress.resetSteps()
         let total = idle.count
         let verdicts = parallelMap(idle) { item, project, newest in
+            if progress.isCancelled { return Verdict.skipped(Skipped(path: item.match.path, reason: "")) }
             let verdict = verify(item, activity: project, lastActivity: newest, pathGuard: pathGuard)
             progress.step(total: total) { "Verificando \($0)/\($1): \(item.match.path)" }
             return verdict
@@ -140,12 +150,13 @@ extension DependencyScanner {
         var resolved: [String] = []
         for root in config.roots {
             guard let path = FileSystem.realPath(root), FileSystem.isDirectory(path) else {
-                skipped.append(Skipped(path: root, reason: "Pasta raiz não encontrada ou inacessível."))
+                skipped.append(Skipped(path: root, reason: "Pasta raiz não encontrada ou inacessível.", unread: true))
                 continue
             }
             if protected.covers(path) {
                 skipped.append(
-                    Skipped(path: path, reason: "Caminho protegido pela configuração: não foi analisado."))
+                    Skipped(
+                        path: path, reason: "Caminho protegido pela configuração: não foi analisado.", unread: true))
                 continue
             }
             resolved.append(path)
@@ -209,7 +220,8 @@ extension DependencyScanner {
         let folders = Set(checkouts.flatMap(\.folders)).sorted()
         progress.resetSteps()
         let measured = parallelMap(folders) { folder in
-            let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff)
+            if progress.isCancelled { return ProjectActivity(newest: nil, errors: 0) }
+            let activity = ProjectActivity.measure(directory: folder, rules: rules, activeSince: cutoff, isCancelled: { progress.isCancelled })
             progress.step(total: folders.count) { "Atividade \($0)/\($1): \(folder)" }
             return activity
         }
@@ -233,7 +245,9 @@ extension DependencyScanner {
     ) -> Verdict {
         let path = item.match.path
         let rule = item.match.rule
-        func skip(_ reason: String) -> Verdict { .skipped(Skipped(path: path, reason: reason)) }
+        func skip(_ reason: String, unread: Bool = false) -> Verdict {
+            .skipped(Skipped(path: path, reason: reason, unread: unread))
+        }
 
         var action = rule.action
         var risk = Risk.low
@@ -285,12 +299,13 @@ extension DependencyScanner {
                 "A pasta tem um repositório Git dentro (\(repository)), que pode ter trabalho que só existe ali: foi mantida."
             )
         case .unknown(let message):
-            return skip("O Git não confirmou que é seguro remover, a pasta foi mantida. Detalhe: \(message)")
+            return skip("O Git não confirmou que é seguro remover, a pasta foi mantida. Detalhe: \(message)", unread: true)
         }
 
         if activity.errors > 0 {
             return skip(
-                "Parte do projeto (ou de uma worktree dele) não pôde ser lida, então pode haver trabalho recente: foi mantida."
+                "Parte do projeto (ou de uma worktree dele) não pôde ser lida, então pode haver trabalho recente: foi mantida.",
+                unread: true
             )
         }
 
@@ -302,6 +317,8 @@ extension DependencyScanner {
             notes.append(note)
         case .keep(let reason):
             return skip(reason)
+        case .unreadable(let reason):
+            return skip(reason, unread: true)
         }
 
 
@@ -313,7 +330,7 @@ extension DependencyScanner {
                     located: item, lastActivity: lastActivity, identity: identity,
                     action: action, risk: risk, notes: notes))
         } catch {
-            return skip("Não foi possível ler a identificação da pasta.")
+            return skip("Não foi possível ler a identificação da pasta.", unread: true)
         }
     }
 
@@ -326,8 +343,9 @@ extension DependencyScanner {
         let meter = RealSizeMeter()
         let ordered = approved.sorted { $0.located.match.path < $1.located.match.path }
         progress.resetSteps()
-        let sizes = parallelMap(ordered) { item in
-            let size = try? meter.measure(url(item.located.match.path))
+        let sizes = parallelMap(ordered) { item -> SizeMeasurement? in
+            if progress.isCancelled { return nil }
+            let size = try? meter.measure(url(item.located.match.path)) { progress.isCancelled }
             progress.step(total: ordered.count) { "Medindo \($0)/\($1): \(item.located.match.path)" }
             return size
         }
@@ -337,7 +355,7 @@ extension DependencyScanner {
             let match = item.located.match
             guard let size else {
                 skipped.append(
-                    Skipped(path: match.path, reason: "Não foi possível medir o tamanho da pasta."))
+                    Skipped(path: match.path, reason: "Não foi possível medir o tamanho da pasta.", unread: true))
                 continue
             }
             // Removing the folder would reach into the other volume.

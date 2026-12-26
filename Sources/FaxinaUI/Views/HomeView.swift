@@ -22,8 +22,39 @@ struct HomeView: View {
                 }
                 .padding(24)
             }
+            Theme.cardStroke.frame(height: 1)
+            smartScan
         }
         .task { await model.readSpace() }
+    }
+
+    /// Always in sight, whatever the height of the window.
+    private var smartScan: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Verificação inteligente").font(.system(size: 15, weight: .semibold))
+                Text(SmartText.summary(state.smart))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            switch state.smart.phase {
+            case .idle:
+                EmptyView()
+            case .scanning:
+                Button("Acompanhar") { state.section = .smartScan }.buttonStyle(CapsuleButtonStyle())
+            case .results:
+                Button("Ver resultado") { state.section = .smartScan }.buttonStyle(CapsuleButtonStyle())
+            }
+            RoundButton(title: "Verificar") {
+                state.section = .smartScan
+                Task { await state.smart.scan() }
+            }
+            .disabled(state.smart.isScanning || state.isActing)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
     }
 
     private func free(_ space: DiskSpace) -> some View {

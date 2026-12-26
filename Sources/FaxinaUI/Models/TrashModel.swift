@@ -12,6 +12,8 @@ public final class TrashModel {
     }
 
     private(set) var phase: Phase = .idle
+    /// The app removed something after the search began, and it may have gone to a Trash.
+    private(set) var isOutdated = false
     public var errorMessage: String?
 
     private let environment: AppEnvironment
@@ -27,6 +29,7 @@ public final class TrashModel {
         generation += 1
         let run = generation
         phase = .scanning
+        isOutdated = false
         errorMessage = nil
         do {
             let config = try environment.scanConfig()
@@ -45,6 +48,8 @@ public final class TrashModel {
             errorMessage = message(for: error)
         }
     }
+
+    func noteRemoval() { isOutdated = true }
 
     /// Forgets the results, or gives up waiting for them.
     public func reset() {

@@ -25,6 +25,8 @@ public class FileMoveModel {
     public private(set) var phase: Phase = .idle
     public private(set) var progress = ""
     public private(set) var isStopping = false
+    /// When the last search that found something ended.
+    private(set) var foundAt: Date?
     public var errorMessage: String?
 
     /// Something else is being removed. Two screens at once could each move the copy
@@ -61,6 +63,8 @@ public class FileMoveModel {
     /// The configuration with the folders this screen looks in.
     func scope(_ config: Config) throws -> Config { config }
     var hasResults: Bool { false }
+    /// The person chose something in the list.
+    var hasChoice: Bool { false }
     /// Also forgets the choice.
     func forgetResults() {}
     func lists(anyOf paths: Set<String>) -> Bool { false }
@@ -92,6 +96,7 @@ public class FileMoveModel {
             let found = try await task.value
             guard run == generation else { return }
             store(found)
+            foundAt = Date()
             if lists(anyOf: goneWhileLooking) { remove(goneWhileLooking) }
             phase = .results
         } catch {

@@ -26,13 +26,14 @@ struct ProjectActivity: Sendable {
     ///   - rules: folders a rule matches are generated and say nothing about the
     ///     user's work. A folder that only shares a rule's name is looked into.
     ///   - activeSince: stop as soon as a file at least this new shows up.
+    ///   - isCancelled: stops with what it has seen, which is not to be used.
     static func measure(
-        directory: String, rules: RuleIndex, activeSince: Date
+        directory: String, rules: RuleIndex, activeSince: Date, isCancelled: () -> Bool = { false }
     ) -> ProjectActivity {
         var activity = ProjectActivity(newest: nil, errors: 0)
         var pending = [directory]
 
-        while let current = pending.popLast() {
+        while !isCancelled(), let current = pending.popLast() {
             // Adding, removing and renaming leave no newer file behind, only a
             // newer folder: an unpacked archive keeps the old file dates.
             if let modified = FileSystem.modificationDate(current), modified > (activity.newest ?? .distantPast) {

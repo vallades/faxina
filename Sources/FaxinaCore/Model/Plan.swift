@@ -56,10 +56,14 @@ public struct Candidate: Codable, Sendable, Identifiable, Equatable {
 public struct Skipped: Codable, Sendable, Equatable {
     public var path: String
     public var reason: String
+    /// It was left out for not being read, so there may be something to find in it.
+    /// Absent otherwise, and in plans saved before this existed.
+    public var unread: Bool?
 
-    public init(path: String, reason: String) {
+    public init(path: String, reason: String, unread: Bool = false) {
         self.path = path
         self.reason = reason
+        self.unread = unread ? true : nil
     }
 }
 

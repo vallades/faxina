@@ -23,6 +23,10 @@ public final class CleanupModel {
     public private(set) var phase: Phase = .idle
     /// Paths of the chosen folders.
     public private(set) var selection: Set<String> = []
+    /// What came chosen from the search.
+    private var suggested: Set<String> = []
+    /// What is chosen is not what came chosen.
+    var isEdited: Bool { selection != suggested }
     /// The last thing the engine said it was doing, in Portuguese.
     public private(set) var progress = ""
     public var errorMessage: String?
@@ -33,6 +37,8 @@ public final class CleanupModel {
 
     private let environment: AppEnvironment
     private var applier: Applier?
+    /// The search that is running, or the last one.
+    private(set) var search: Task<Plan, any Error>?
     /// Changes whenever what is running stops mattering.
     private var generation = 0
 
@@ -57,13 +63,18 @@ public final class CleanupModel {
 
     public func scan() async {
         guard !isCleaning else { return }
+        search?.cancel()
         let run = start(.scanning)
         do {
             let config = try environment.scanConfig()
             try ConfigStore.validate(config)
-            let plan = try await DependencyScanner(config: config).scan(progress: reporter(run))
+            let report = reporter(run)
+            let task = Task.detached { try await DependencyScanner(config: config).scan(progress: report) }
+            search = task
+            let plan = try await task.value
             guard run == generation else { return }
-            selection = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
+            suggested = Set(plan.candidates.filter { Self.action(for: $0) == .delete }.map(\.path))
+            selection = suggested
             phase = .results(plan)
             // As the command line does, so that `faxina show` can read it.
             do {
@@ -159,10 +170,11 @@ public final class CleanupModel {
         do {
             let results = try await applier.apply(review, progress: reporter(run))
             phase = .done(plan, review, results, stoppedEarly: false)
-            onCleaned()
+            if results.contains(where: \.outcome.didRemove) { onCleaned() }
         } catch ApplyError.historyUnavailable(let detail, let done) {
             errorMessage = message(for: ApplyError.historyUnavailable(detail, done: done))
             phase = .done(plan, review, done, stoppedEarly: true)
+            // The one it stopped at may have gone without a result.
             onCleaned()
         } catch {
             errorMessage = message(for: error)
@@ -179,10 +191,16 @@ public final class CleanupModel {
             }
     }
 
+    /// Every confirmed folder went, and none was refused.
+    static func isClean(_ review: Review, _ results: [ApplyResult], stoppedEarly: Bool) -> Bool {
+        !stoppedEarly && !results.isEmpty && kept(review, results).isEmpty && results.allSatisfy(\.outcome.isDone)
+    }
+
     /// Gives up what has not acted yet. Removing cannot be interrupted here.
     public func cancel() {
         switch phase {
         case .scanning:
+            search?.cancel()
             _ = start(.idle)
         case .checking(let plan), .confirming(let plan, _):
             _ = start(.results(plan))
@@ -195,9 +213,11 @@ public final class CleanupModel {
     /// Forgets the results, after the configuration changed.
     public func reset() {
         guard !isCleaning else { return }
+        search?.cancel()
         _ = start(.idle)
         applier = nil
         selection = []
+        suggested = []
     }
 
     private func start(_ next: Phase) -> Int {
@@ -214,6 +234,24 @@ public final class CleanupModel {
                 guard let self, run == self.generation else { return }
                 self.progress = DisplayText.printable(text)
             }
+        }
+    }
+}
+
+extension ApplyResult.Outcome {
+    /// It left its place whole.
+    var isDone: Bool {
+        switch self {
+        case .deleted, .trashed: true
+        case .partial, .refused, .failed: false
+        }
+    }
+
+    /// Some of it left its place.
+    var didRemove: Bool {
+        switch self {
+        case .deleted, .trashed, .partial: true
+        case .refused, .failed: false
         }
     }
 }

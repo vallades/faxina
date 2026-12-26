@@ -153,6 +153,9 @@ public struct FileScanner: Sendable {
                 result.refusedRoots.append(Refusal(path: root, reason: reason))
             } else if lstat(SafetyFS.join(components), &info) == 0 {
                 pending.append((components, info.st_dev))
+            } else {
+                // Such as one in a disk that is not connected.
+                result.refusedRoots.append(Refusal(path: root, reason: "não foi encontrada"))
             }
         }
 

@@ -113,6 +113,31 @@ struct ScanSandbox {
 }
 
 @Suite struct ScanTests {
+    @Test func aCancelledScanNeverReturnsPartOfAPlan() async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        for index in 0..<5 { try box.npmProject("app\(index)") }
+        let config = Config(roots: [box.root.path], protectedPaths: [], idleDays: 0, rules: ScanSandbox.rules)
+
+        // At each message, so that every stage is cut short once.
+        for stop in 1...12 {
+            let (signals, signal) = AsyncStream<Void>.makeStream()
+            let gate = DispatchSemaphore(value: 0)
+            let count = Counter()
+            let scan = Task {
+                try await DependencyScanner(config: config).scan(progress: { _ in
+                    guard count.next() == stop else { return }
+                    signal.yield()
+                    gate.wait()
+                })
+            }
+            for await _ in signals { break }
+            scan.cancel()
+            gate.signal()
+            await #expect(throws: CancellationError.self) { try await scan.value }
+        }
+    }
+
     @Test func findsAnIdleProjectWithLockfile() async throws {
         let box = try ScanSandbox()
         defer { box.remove() }
@@ -413,4 +438,55 @@ struct ScanSandbox {
         // Only the folders' own dates are left: the files here are all newer.
         #expect(try #require(activity.newest) < box.now.addingTimeInterval(-99 * 86_400))
     }
+}
+
+extension ScanTests {
+    /// Every folder left to read reports a message: after giving up, almost none may come.
+    @Test(arguments: ["Procurando", "Atividade", "Verificando", "Medindo"])
+    func givingUpStopsReadingTheDisk(stage: String) async throws {
+        let box = try ScanSandbox()
+        defer { box.remove() }
+        // Levels for the walk, which reports once for each.
+        try FileManager.default.createDirectory(
+            atPath: box.path((0..<80).map { "n\($0)" }.joined(separator: "/")), withIntermediateDirectories: true)
+        for index in 0..<80 {
+            let folder = box.path("p\(index)")
+            try FileManager.default.createDirectory(
+                atPath: folder + "/node_modules/a", withIntermediateDirectories: true)
+            for name in ["package.json", "package-lock.json", "node_modules/a/index.js"] {
+                try Data("{}".utf8).write(to: URL(fileURLWithPath: folder + "/" + name))
+            }
+        }
+        let config = Config(roots: [box.root.path], protectedPaths: [], idleDays: 0, rules: ScanSandbox.rules)
+        let (signals, signal) = AsyncStream<Void>.makeStream()
+        let gate = DispatchSemaphore(value: 0)
+        let count = Counter()
+        let scan = Task {
+            try await DependencyScanner(config: config).scan(progress: { message in
+                guard message.hasPrefix(stage) || count.current > 0, count.next() == 1 else { return }
+                signal.yield()
+                gate.wait()
+            })
+        }
+        for await _ in signals { break }
+        scan.cancel()
+        gate.signal()
+        await #expect(throws: CancellationError.self) { try await scan.value }
+        // Each core may be finishing one.
+        #expect(count.current <= ProcessInfo.processInfo.activeProcessorCount + 2)
+    }
+
+    @Test func plansSavedBeforeUnreadExistedStillOpen() throws {
+        let old = try JSONDecoder().decode(Skipped.self, from: Data(#"{"path":"/a","reason":"b"}"#.utf8))
+        #expect(old == Skipped(path: "/a", reason: "b") && old.unread == nil)
+        let text = String(decoding: try JSONEncoder().encode(old), as: UTF8.self)
+        #expect(!text.contains("unread"))
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var current: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }
