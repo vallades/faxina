@@ -140,6 +140,7 @@ private struct UninstallResultsView: View {
                 title: "Desinstalar",
                 subtitle: "O app sai junto com as sobras que ele espalhou pelo Mac. Tudo vai para a Lixeira.")
             controls
+            if found.isProtected { ProtectedAppsNote() }
             if found.isLimited {
                 HStack(spacing: 12) {
                     Text("Sem o Acesso Total ao Disco, os dados isolados dos apps ficam de fora.")
@@ -522,5 +523,16 @@ struct UninstallDoneView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
+    }
+}
+
+/// Why apps are missing from a list.
+struct ProtectedAppsNote: View {
+    var body: some View {
+        Label(
+            "A pasta Aplicativos está protegida nos Ajustes, então os apps dela não aparecem aqui.",
+            systemImage: "checkmark.shield")
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.amber)
     }
 }

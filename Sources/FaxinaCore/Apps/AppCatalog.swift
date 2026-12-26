@@ -50,6 +50,11 @@ struct AppCatalog: Sendable {
     static let standardCaskrooms = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
 
+    /// Whether a protected folder keeps apps from being listed.
+    var isProtected: Bool {
+        applications.contains { exclusions.isProtected(downTo: SafetyFS.canonical(SafetyFS.split($0.path))) }
+    }
+
     /// Every app in the folders, Apple's included: what any of them uses is not a leftover.
     func entries() -> [AppEntry] {
         let casks = casks()

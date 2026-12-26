@@ -73,6 +73,8 @@ public struct UpdateChecker: Sendable {
         public var usesHomebrew = false
         /// Apps with no way to know.
         public var silent = 0
+        /// A protected folder of apps was not looked at.
+        public var isProtected = false
         var storeIDs = Set<String>()
         var apps: [App] = []
 
@@ -86,6 +88,7 @@ public struct UpdateChecker: Sendable {
         var preview = Preview()
         var hosts = Set<String>()
         preview.apps = apps()
+        preview.isProtected = catalog.isProtected
         for app in preview.apps {
             switch app.source {
             case .appStore: preview.storeIDs.insert(app.info.bundleID)

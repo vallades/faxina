@@ -10,7 +10,7 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Mudanças](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **O projeto está no começo.** Hoje existem a linha de comando e um app que limpa dependências e builds de projetos parados; **nada é removido sem a sua confirmação**. As imagens desta página são o **protótipo de design**, com dados inventados: a maior parte das telas ainda não existe.
+> **Em teste.** As telas até a etapa 7 do [roadmap](ROADMAP.md) já funcionam, mas ainda estão sendo conferidas em uso real, e não há instalador: compile a partir do código. **Nada é removido sem a sua confirmação.** As imagens desta página são do **protótipo de design**, com dados inventados: o app segue o mesmo desenho, com diferenças.
 
 ![Início: uso do disco por categoria e verificação inteligente](docs/imagens/inicio.webp)
 
@@ -21,23 +21,21 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 | Achar dependências e builds de projetos parados (`node_modules`, `.next`, `.turbo`, `target`, `venv`, `.gradle`) | ✅ pronto |
 | Medir o espaço real no APFS, sem contar clones e hard links em dobro | ✅ pronto |
 | Apagar ou mandar para a Lixeira, com confirmação, simulação e histórico | ✅ pronto |
-| App com interface para essa limpeza | ✅ pronto, compilado a partir do código |
-| Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto, compilado a partir do código |
-| Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto, compilado a partir do código |
-| Desinstalar apps com as sobras, tudo para a Lixeira | ✅ pronto, compilado a partir do código |
-| Itens de início: ligar e desligar os seus | ✅ pronto, compilado a partir do código |
-| Atualizações disponíveis, só quando você pede | ✅ pronto, compilado a partir do código |
+| Verificação inteligente: uma busca só, com o resumo de tudo | ✅ pronto |
+| Lixo e caches de apps e navegadores, logs antigos e instaladores | ✅ pronto |
+| Caches do Homebrew, npm, pnpm, uv e arquivos antigos do Git LFS | ✅ pronto |
+| Arquivos grandes, duplicados, Downloads, Lixeiras e mapa do disco | ✅ pronto |
+| Atualizações dos apps, mostrando a origem; a Faxina não baixa nem instala | ✅ pronto |
+| Desinstalar apps com as sobras, tudo para a Lixeira | ✅ pronto |
+| Itens de início: ligar e desligar os seus | ✅ pronto |
+| Barra de menus e monitor: memória, CPU, energia, bateria e rede | ✅ pronto |
+| Alertas, avisos do macOS e verificação agendada, que só leem | ✅ pronto |
 
 ## Para onde vai
 
-| Grupo | Funções planejadas |
-|---|---|
-| Limpeza | caches de apps e navegadores, logs, instaladores antigos, Lixeiras, Downloads |
-| Arquivos | arquivos grandes, duplicados, verificar um arquivo, mapa do disco, arquivamento em HD externo |
-| Aplicativos | atualizações, desinstalar com sobras, itens de início |
-| Monitor | memória, CPU, disco, energia, bateria e rede ao vivo |
-| Proativo | alertas com sugestão de ação e verificação agendada |
-| Desenvolvimento | dependências, builds, caches de ferramentas, Git LFS |
+- **Arquivamento:** copiar projetos de mídia entregues para um HD externo, conferir a cópia e só então mandar o original para a Lixeira.
+- **Assistentes (opcional):** servidor MCP que só lê e monta planos.
+- **Instalador** para quem não compila.
 
 A ordem de construção está no [roadmap](ROADMAP.md).
 
@@ -102,7 +100,7 @@ Um app de limpeza pode causar perda de dados. Estas são as regras do projeto:
 - só se apaga de vez o que dá para recriar; o resto vai para a Lixeira;
 - links simbólicos não são seguidos, e a sua pasta pessoal não é aceita como raiz;
 - projetos com trabalho recente ficam de fora;
-- nenhum dado sai do seu Mac.
+- nenhum dado seu sai do seu Mac. A internet só é usada em Atualizações e na limpeza do Git LFS, quando você pede, e a tela diz antes quem será consultado.
 
 Achou uma falha que possa apagar o que não devia? Veja a [política de segurança](SECURITY.md).
 
