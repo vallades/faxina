@@ -163,14 +163,14 @@ public struct Toolbox: Sendable {
     }
 
     private func search(_ arguments: Arguments, _ progress: @escaping @Sendable () -> Void) async throws -> JSON {
-        var config = try settings()
+        var config = try readSettings()
         if let days = try arguments.integer("dias_parado") {
             guard days >= config.idleDays else {
                 throw ToolboxError("O mínimo nos ajustes é de \(config.idleDays) dias parado, e daqui só dá para pedir mais.")
             }
             config.idleDays = days
         }
-        let scope = try arguments.text("pasta").map { try scope($0, config) }
+        let scope = try arguments.text("pasta").map { try narrow(to: $0, config) }
 
         guard limits.startSearch() else { throw ToolboxError("Já há uma procura em andamento. Espere ela terminar.") }
         defer { limits.endSearch() }
@@ -182,19 +182,19 @@ public struct Toolbox: Sendable {
             found.skipped.removeAll { !scope.contains($0.path) }
         }
         // What was protected meanwhile is not told.
-        let settings = try settings()
+        let settings = try readSettings()
         return try describe(save(found), settings, from: 0)
     }
 
     private func show(_ arguments: Arguments) throws -> JSON {
-        let settings = try settings()
+        let settings = try readSettings()
         let from = try arguments.integer("a_partir_de") ?? 0
         guard from >= 0 else { throw ToolboxError("\"a_partir_de\" não pode ser negativo.") }
         return try describe(plan(arguments), settings, from: from)
     }
 
     private func build(_ arguments: Arguments) throws -> JSON {
-        let settings = try settings()
+        let settings = try readSettings()
         let source = try plan(arguments)
         let wanted = Set(try arguments.texts("itens"))
         guard !wanted.isEmpty else { throw ToolboxError("Escolha pelo menos um item.") }
@@ -214,7 +214,7 @@ public struct Toolbox: Sendable {
 
     // MARK: - Pieces
 
-    private func settings() throws -> Config {
+    private func readSettings() throws -> Config {
         let config: Config
         do {
             config = try self.config()
@@ -234,7 +234,7 @@ public struct Toolbox: Sendable {
 
     /// The refusal is always the same, and the disk is not asked: it does not tell what
     /// exists elsewhere, nor what is protected.
-    private func scope(_ folder: String, _ config: Config) throws -> RootScope {
+    private func narrow(to folder: String, _ config: Config) throws -> RootScope {
         let path = folder == "~" || folder.hasPrefix("~/") ? home.path + folder.dropFirst() : folder
         guard let scope = RootScope(path, roots: config.roots) else {
             throw ToolboxError("Essa pasta não está entre as que a pessoa escolheu na Faxina.")
