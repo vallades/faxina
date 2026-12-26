@@ -78,6 +78,7 @@ struct MonitorBar: View {
 struct Sparkline: View {
     let values: [Double]
     let limit: Int
+    var color = Theme.aqua
 
     var body: some View {
         Canvas { context, size in
@@ -94,8 +95,8 @@ struct Sparkline: View {
             area.addLine(to: CGPoint(x: size.width, y: size.height))
             area.addLine(to: CGPoint(x: start, y: size.height))
             area.closeSubpath()
-            context.fill(area, with: .color(Theme.aqua.opacity(0.18)))
-            context.stroke(line, with: .color(Theme.aqua), lineWidth: 1.5)
+            context.fill(area, with: .color(color.opacity(0.18)))
+            context.stroke(line, with: .color(color), lineWidth: 1.5)
         }
         .accessibilityHidden(true)
     }

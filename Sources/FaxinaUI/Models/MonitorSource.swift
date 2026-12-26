@@ -29,6 +29,10 @@ public struct MonitorSource: Sendable {
     public var charge: @Sendable () -> BatteryCharge?
     /// Slow: more than a second.
     public var health: @Sendable () -> BatteryHealth?
+    public var networkTotal: @Sendable () -> NetworkTotal?
+    /// Takes as many seconds as asked for.
+    public var networkFlows: @Sendable (Int) -> [NetworkFlow]?
+    public var path: @Sendable (Int32) -> String?
     public var openApps: @MainActor @Sendable () -> [OpenApp]
     /// Asks the app to close, as Command-Q does. Never forces.
     public var quit: @MainActor @Sendable (OpenApp) -> Void
@@ -38,6 +42,9 @@ public struct MonitorSource: Sendable {
         processes: @escaping @Sendable () -> ProcessReading,
         charge: @escaping @Sendable () -> BatteryCharge? = { nil },
         health: @escaping @Sendable () -> BatteryHealth? = { nil },
+        networkTotal: @escaping @Sendable () -> NetworkTotal? = { nil },
+        networkFlows: @escaping @Sendable (Int) -> [NetworkFlow]? = { _ in nil },
+        path: @escaping @Sendable (Int32) -> String? = { _ in nil },
         openApps: @escaping @MainActor @Sendable () -> [OpenApp],
         quit: @escaping @MainActor @Sendable (OpenApp) -> Void
     ) {
@@ -46,6 +53,9 @@ public struct MonitorSource: Sendable {
         self.processes = processes
         self.charge = charge
         self.health = health
+        self.networkTotal = networkTotal
+        self.networkFlows = networkFlows
+        self.path = path
         self.openApps = openApps
         self.quit = quit
     }
@@ -53,6 +63,8 @@ public struct MonitorSource: Sendable {
     public static let live = MonitorSource(
         memory: { SystemSampler.memory() }, cpu: { SystemSampler.cpu() }, processes: { ProcessSampler.read() },
         charge: { BatteryReader.charge() }, health: { BatteryReader.health() },
+        networkTotal: { NetworkSampler.total() }, networkFlows: { NetworkSampler.flows(during: $0) },
+        path: { ProcessSampler.path(of: $0) },
         openApps: {
             NSWorkspace.shared.runningApplications.compactMap { app in
                 guard app.activationPolicy == .regular, let path = app.bundleURL?.path,

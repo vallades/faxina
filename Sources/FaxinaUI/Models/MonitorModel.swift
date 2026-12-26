@@ -34,8 +34,7 @@ public final class MonitorModel {
 
     private let source: MonitorSource
     private var openApps: [String: [OpenApp]] = [:]
-    private var watchers = 0
-    private var loop: Task<Void, Never>?
+    private let loop = SharedLoop()
     private var earlier: ProcessReading?
     private var earlierTicks: CPUTicks?
     /// Asked to close, and still open when the message said so.
@@ -49,13 +48,7 @@ public final class MonitorModel {
     /// Keeps the numbers current until the task that called it is cancelled. Several
     /// screens may watch: the readings are the same.
     func watch() async {
-        watchers += 1
-        if loop == nil { loop = Task { [weak self] in await self?.run() } }
-        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
-        watchers -= 1
-        guard watchers == 0 else { return }
-        loop?.cancel()
-        loop = nil
+        await loop.join { [weak self] in await self?.run() }
     }
 
     private func run() async {

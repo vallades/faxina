@@ -30,7 +30,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Measure/` | tamanho real no APFS | pronto |
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
-| `Monitor/` | memória, CPU, energia e bateria de agora | em andamento: falta a rede |
+| `Monitor/` | memória, CPU, energia, bateria e rede de agora | pronto |
 | `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
 
 ## O app
@@ -153,7 +153,7 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 
 ## Monitor
 
-`SystemSampler`, `ProcessSampler` e `BatteryReader` só leem, e nada é enviado. Só o histórico da bateria e do disco, descrito abaixo, é gravado. A única ação é pedir a um app para fechar.
+`SystemSampler`, `ProcessSampler`, `BatteryReader` e `NetworkSampler` só leem, e nada é enviado. Só o histórico da bateria e do disco, descrito abaixo, é gravado. A única ação é pedir a um app para fechar.
 
 - **Só lê enquanto alguém olha.** Com a janela fechada, minimizada ou coberta, o `MonitorModel` para. À vista, lê a cada 2 segundos; o espaço livre, uma vez por minuto.
 - **Memória usada** é a dos apps, mais a reservada pelo sistema, mais a comprimida, como no Monitor de Atividade. A pressão é a que o macOS informa. Memória usa unidades de 1024 (16 GB), e disco, de 1000.
@@ -163,6 +163,8 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **Energia** é a parte de cada app no que esses processos gastaram. Não é o índice do Monitor de Atividade, cuja fórmula não é pública. A coluna some onde o Mac não informa.
 - **Bateria:** a carga vem do IOKit. A capacidade, a condição e os ciclos vêm de `system_profiler SPPowerDataType -json`, que leva mais de um segundo, então só é chamado ao abrir a tela, no máximo uma vez a cada dez minutos, e para o registro do dia. A temperatura fica de fora: o macOS não a informa em todos os Macs.
 - **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina está aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
+- **Rede, total:** soma dos contadores das interfaces `en*`, desde que o Mac ligou. O que passa por uma VPN ou máquina virtual sai por uma delas, e contaria duas vezes. Cada interface é perguntada à parte (`IFMIB_IFDATA`): na lista de todas (`NET_RT_IFLIST2`), o macOS corta o contador em 4 GB para programas que não são da Apple.
+- **Rede por app:** `/usr/bin/nettop`, sem shell, com argumentos fixos e tempo limite, uma pergunta de 5 segundos por vez e só com a tela Rede à vista. Vai sempre com `-n`: sem isso, ele consultaria na internet o nome de cada servidor. Pede só o total de bytes por processo, sem conexões nem endereços, e deixa de fora o tráfego que não sai do Mac. A entrada dele fica aberta e sem nada: vazia, ele a releria sem parar e gastaria boa parte de um núcleo. Se o formato mudar, a tela diz que não está disponível.
 - **O que o macOS não informa** aparece como não disponível, nunca como zero.
 - **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 
