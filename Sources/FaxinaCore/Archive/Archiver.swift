@@ -1,0 +1,205 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+/// A copy that was read back and matches the original.
+public struct ArchiveCopy: Sendable, Equatable {
+    public var id: String
+    public var review: ArchiveReview
+    /// Before the first byte was read: what changed after has to be looked at again.
+    public var startedAt: Date
+    public var finishedAt: Date
+    /// Files and folders that arrived without some tag, icon or comment.
+    public var withoutAttributes: Int
+    /// Of the manifest, so that another one put in its place is noticed.
+    public var manifestSHA256: String
+    /// The copy is fine, but the history could not say so.
+    public var historyProblem: String?
+
+    public var manifestPath: String { review.destination + ArchiveManifest.suffix }
+}
+
+/// Copies files and folders to an external disk and checks every byte. It cannot
+/// take the original away.
+public struct Archiver: Sendable {
+    static let planID = "arquivar"
+
+    private let config: Config
+    private let history: HistoryStore
+    private let home: URL
+    private let inUse: InUseGuard
+    private let volume: @Sendable (String) -> ArchiveVolume?
+    private let hooks: ArchiveCopier.Hooks
+
+    /// `config.protectedPaths` must be absolute.
+    public init(
+        config: Config, history: HistoryStore = HistoryStore(), inUse: InUseGuard = InUseGuard(),
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        volume: @escaping @Sendable (String) -> ArchiveVolume? = { ArchiveVolume.read($0) }
+    ) {
+        self.init(config: config, history: history, inUse: inUse, home: home, volume: volume, hooks: .init())
+    }
+
+    init(
+        config: Config, history: HistoryStore, inUse: InUseGuard = InUseGuard(), home: URL,
+        volume: @escaping @Sendable (String) -> ArchiveVolume?, hooks: ArchiveCopier.Hooks
+    ) {
+        self.config = config
+        self.history = history
+        self.home = home
+        self.inUse = inUse
+        self.volume = volume
+        self.hooks = hooks
+    }
+
+    private var check: ArchiveCheck { ArchiveCheck(config: config, home: home, inUse: inUse, volume: volume) }
+
+    /// Read only. Says what would be copied, and throws `ArchiveError` when it cannot be.
+    public func review(_ request: ArchiveRequest) throws -> ArchiveReview { try check.review(request) }
+
+    /// Copies what was confirmed. Until everything was read back and matches, the copy
+    /// stays in a folder whose name says it is not finished. Nothing is ever removed:
+    /// neither the original nor what an interrupted copy leaves on the disk.
+    ///
+    /// Throws `ArchiveError`, or `CancellationError` when the task is cancelled.
+    public func copy(
+        _ confirmed: ArchiveReview, progress: @escaping @Sendable (ArchiveProgress) -> Void = { _ in }
+    ) throws -> ArchiveCopy {
+        let startedAt = Date()
+        var review = try check.review(confirmed.request)
+        guard review.volume.isSame(as: confirmed.volume) else {
+            throw ArchiveError.refused("O disco não é mais o que foi conferido. Confira de novo.")
+        }
+        // Only the free space may differ from what was confirmed.
+        let volume = review.volume
+        review.volume = confirmed.volume
+        guard review == confirmed else { throw ArchiveError.refused("O original mudou depois da conferência. Confira de novo.") }
+        review.volume = volume
+
+        let id = UUID().uuidString
+        var entry = HistoryEntry(
+            date: startedAt, operationID: id, planID: Self.planID, ruleID: Self.planID, path: review.request.source,
+            action: .archive, size: review.size, outcome: .started, detail: "para \(review.destination)")
+        do {
+            try history.append(entry)
+        } catch {
+            throw ArchiveError.refused("Não foi possível gravar o histórico, então nada foi copiado: \(error.localizedDescription)")
+        }
+
+        func end(_ outcome: HistoryEntry.Outcome, _ detail: String) throws {
+            entry.date = Date()
+            entry.outcome = outcome
+            entry.detail = detail
+            try history.append(entry)
+        }
+
+        do {
+            let made = try Remover.withoutDownloads { try copy(review, id: id, startedAt: startedAt, progress) }
+            var copy = ArchiveCopy(
+                id: id, review: review, startedAt: startedAt, finishedAt: Date(),
+                withoutAttributes: made.withoutAttributes, manifestSHA256: made.manifest)
+            do { try end(.done, "para \(review.destination)") } catch { copy.historyProblem = error.localizedDescription }
+            return copy
+        } catch let error as CancellationError {
+            try? end(.failed, "Cópia cancelada. O original não foi tocado.")
+            throw error
+        } catch let error as ArchiveError {
+            try? end(.failed, error.localizedDescription)
+            throw error
+        } catch {
+            let message = (error as? ArchiveCopier.Problem)?.message ?? ArchiveCheck.describe(error, review.request.source)
+            try? end(.failed, message)
+            throw ArchiveError.interrupted(message, leftover: review.workFolder)
+        }
+    }
+
+    private func copy(
+        _ review: ArchiveReview, id: String, startedAt: Date, _ progress: @escaping @Sendable (ArchiveProgress) -> Void
+    ) throws -> (withoutAttributes: Int, manifest: String) {
+        let request = review.request
+        let workName = request.name + ArchiveCheck.workSuffix
+        let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC
+        let folder = open(request.folder, flags | O_NOFOLLOW_ANY)
+        guard folder >= 0 else { throw ArchiveError.refused("Não foi possível abrir a pasta do HD.") }
+        defer { close(folder) }
+        // The disk may have been swapped between looking and opening.
+        guard let now = volume(request.folder), now.isSame(as: review.volume) else {
+            throw ArchiveError.refused("O disco não é mais o que foi conferido. Confira de novo.")
+        }
+        guard mkdirat(folder, workName, S_IRWXU) == 0 else {
+            if errno == EEXIST { throw ArchiveError.leftover(review.workFolder) }
+            throw ArchiveError.refused("Não foi possível gravar no HD: \(SystemMessage.describe(errno: errno)).")
+        }
+        let work = openat(folder, workName, flags | O_NOFOLLOW)
+        guard work >= 0 else { throw ArchiveCopier.disk(errno, workName) }
+        defer { close(work) }
+
+        let source = try ArchiveSource(path: request.source)
+        guard source.identity == review.identity else { throw ArchiveCopier.changed(request.name) }
+        let copier = ArchiveCopier(
+            source: source, name: request.name, volume: review.volume, work: work, total: review.size, hooks: hooks,
+            progress: progress)
+        let copied = try copier.copy()
+        try sync(review.volume)
+
+        hooks.willVerify()
+        var done = review.size
+        try ArchiveCopier.verify(copied.items, in: work) { count, item in
+            done += count
+            progress(ArchiveProgress(phase: .verifying, done: done, total: review.size * 2, item: item))
+        }
+        try ArchiveCopier.compare(source, with: copied.items, since: startedAt)
+
+        let manifest = try writeManifest(
+            ArchiveManifest(id: id, name: request.name, createdAt: startedAt, items: copied.items),
+            named: request.name + ArchiveManifest.suffix, in: work)
+        hooks.willPublish()
+        try Task.checkCancellation()
+        for name in [request.name, request.name + ArchiveManifest.suffix] {
+            try publish(name, from: work, to: folder)
+        }
+        // Stays when the Finder left something of its own there.
+        _ = unlinkat(folder, workName, AT_REMOVEDIR)
+        try sync(review.volume)
+        return (copied.withoutAttributes, manifest)
+    }
+
+    /// Returns the digest of what was written, after reading it back.
+    private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32) throws -> String {
+        let data = try manifest.encoded()
+        let file = openat(work, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        guard file >= 0 else { throw ArchiveCopier.disk(errno, name) }
+        defer { close(file) }
+        do {
+            try data.withUnsafeBytes { try ArchiveFile.write($0, to: file) }
+            guard fsync(file) == 0 else { throw ArchiveCopier.disk(errno, name) }
+            ArchiveFile.forget(file, size: Int64(data.count))
+            let digest = ArchiveManifest.text(SHA256.hash(data: data))
+            guard try ArchiveFile.digest(file, isDisk: true).sha == digest else { throw ArchiveCopier.different(name) }
+            return digest
+        } catch let failure as ArchiveFile.Failure {
+            throw ArchiveCopier.disk(failure.code, name)
+        }
+    }
+
+    /// Gives a finished item its place, never over another one.
+    private func publish(_ name: String, from work: Int32, to folder: Int32) throws {
+        if renameatx_np(work, name, folder, name, UInt32(RENAME_EXCL)) == 0 { return }
+        // exFAT cannot promise it, so it is asked right before.
+        guard errno == ENOTSUP || errno == EINVAL else { throw taken(errno, name) }
+        var info = stat()
+        guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else { throw taken(EEXIST, name) }
+        guard renameat(work, name, folder, name) == 0 else { throw taken(errno, name) }
+    }
+
+    private func taken(_ code: Int32, _ name: String) -> ArchiveCopier.Problem {
+        guard code == EEXIST else { return ArchiveCopier.disk(code, name) }
+        return ArchiveCopier.Problem(
+            message: "Apareceu \(ArchiveCheck.shown(name)) no HD durante a cópia. O que foi copiado está inteiro, numa pasta ao lado.")
+    }
+
+    private func sync(_ volume: ArchiveVolume) throws {
+        let problem = hooks.sync(volume.path)
+        guard problem == 0 else { throw ArchiveCopier.disk(problem, volume.name) }
+    }
+}

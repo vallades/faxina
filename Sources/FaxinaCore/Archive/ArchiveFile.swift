@@ -1,0 +1,159 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+/// The content of open files: reading it, writing it, and reading it back.
+enum ArchiveFile {
+    /// `isDisk`: the problem was on the disk that receives the copy.
+    struct Failure: Error {
+        var code: Int32
+        var isDisk: Bool
+    }
+
+    static let chunk = 4 << 20
+
+    /// Reads to the end, handing over each piece.
+    static func read(_ descriptor: Int32, isDisk: Bool = false, _ body: (UnsafeRawBufferPointer) throws -> Void) throws {
+        // Reading gigabytes must not push everything else out of memory.
+        _ = fcntl(descriptor, F_NOCACHE, 1)
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: chunk, alignment: Int(getpagesize()))
+        defer { buffer.deallocate() }
+        var offset: off_t = 0
+        while true {
+            try Task.checkCancellation()
+            let count = pread(descriptor, buffer.baseAddress, chunk, offset)
+            if count < 0, errno == EINTR { continue }
+            guard count >= 0 else { throw Failure(code: errno, isDisk: isDisk) }
+            if count == 0 { return }
+            try body(UnsafeRawBufferPointer(rebasing: buffer[..<count]))
+            offset += off_t(count)
+        }
+    }
+
+    static func write(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
+        var written = 0
+        while written < bytes.count {
+            let count = Darwin.write(descriptor, bytes.baseAddress! + written, bytes.count - written)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { throw Failure(code: count < 0 ? errno : EIO, isDisk: true) }
+            written += count
+        }
+    }
+
+    /// Forgets what memory still holds of the file, so that the next read asks the disk.
+    static func forget(_ descriptor: Int32, size: Int64) {
+        guard size > 0, let map = mmap(nil, Int(size), PROT_READ, MAP_SHARED, descriptor, 0), map != MAP_FAILED else {
+            return
+        }
+        msync(map, Int(size), MS_INVALIDATE | MS_SYNC)
+        munmap(map, Int(size))
+    }
+
+    static func digest(
+        _ descriptor: Int32, isDisk: Bool, progress: (Int64) -> Void = { _ in }
+    ) throws -> (sha: String, size: Int64) {
+        var hash = SHA256()
+        var size: Int64 = 0
+        try read(descriptor, isDisk: isDisk) { bytes in
+            hash.update(bufferPointer: bytes)
+            size += Int64(bytes.count)
+            progress(Int64(bytes.count))
+        }
+        return (ArchiveManifest.text(hash.finalize()), size)
+    }
+
+    // MARK: - Links
+
+    /// Where it points, as raw bytes: it may not be text.
+    static func target(_ name: [CChar], in directory: Int32) -> [CChar]? {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        let count = readlinkat(directory, name, &buffer, Int(PATH_MAX))
+        return count >= 0 ? Array(buffer.prefix(count)) + [0] : nil
+    }
+
+    static func digest(ofTarget target: [CChar]) -> String {
+        ArchiveManifest.text(SHA256.hash(data: Data(target.dropLast().map { UInt8(bitPattern: $0) })))
+    }
+
+    // MARK: - Attributes
+
+    /// Kept by macOS for itself, and refused or meaningless anywhere else.
+    private static let ownBySystem: Set<String> = [
+        "com.apple.provenance", "com.apple.macl", "com.apple.lastuseddate#PS", "com.apple.rootless",
+    ]
+
+    /// `nil` when they cannot be listed.
+    static func attributes(_ descriptor: Int32) -> [String]? {
+        let size = flistxattr(descriptor, nil, 0, 0)
+        if size < 0 { return errno == ENOTSUP ? [] : nil }
+        guard size > 0 else { return [] }
+        var buffer = [UInt8](repeating: 0, count: size + 1024)
+        let count = buffer.withUnsafeMutableBytes {
+            flistxattr(descriptor, $0.bindMemory(to: CChar.self).baseAddress, $0.count, 0)
+        }
+        guard count >= 0 else { return nil }
+        return buffer.prefix(count).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Finder tags, comments, icons and the like. How many could not be kept.
+    static func copyAttributes(from source: Int32, to copy: Int32) -> Int {
+        guard let names = attributes(source) else { return 1 }
+        var lost = 0
+        for name in names where name != XATTR_RESOURCEFORK_NAME && !ownBySystem.contains(name) {
+            let size = fgetxattr(source, name, nil, 0, 0, 0)
+            var value = [UInt8](repeating: 0, count: max(size, 0))
+            guard size >= 0, fgetxattr(source, name, &value, size, 0, 0) == size,
+                fsetxattr(copy, name, value, size, 0, 0) == 0
+            else {
+                // The mark of a download, which the system may not let anyone write.
+                if name != "com.apple.quarantine" { lost += 1 }
+                continue
+            }
+        }
+        return lost
+    }
+
+    /// Content old files keep apart from the data. 0 when there is none, `nil` when it
+    /// cannot be told.
+    static func forkSize(_ descriptor: Int32) -> Int? {
+        let size = fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, nil, 0, 0, 0)
+        if size >= 0 { return size }
+        return [ENOATTR, ENOTSUP, EPERM, EINVAL].contains(errno) ? 0 : nil
+    }
+
+    /// Reads the fork, writing it to `copy` when there is one.
+    static func forkDigest(_ descriptor: Int32, isDisk: Bool, copyingTo copy: Int32? = nil) throws -> String? {
+        guard let size = forkSize(descriptor) else { throw Failure(code: errno, isDisk: isDisk) }
+        guard size > 0 else { return nil }
+        var hash = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 1 << 20)
+        var offset = 0
+        while offset < size {
+            try Task.checkCancellation()
+            let wanted = min(buffer.count, size - offset)
+            let count = fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, &buffer, wanted, UInt32(offset), 0)
+            guard count > 0 else { throw Failure(code: count < 0 ? errno : EIO, isDisk: isDisk) }
+            hash.update(data: buffer.prefix(count))
+            if let copy, fsetxattr(copy, XATTR_RESOURCEFORK_NAME, buffer, count, UInt32(offset), 0) != 0 {
+                throw Failure(code: errno, isDisk: true)
+            }
+            offset += count
+        }
+        return ArchiveManifest.text(hash.finalize())
+    }
+
+    /// Dates and permissions. What the disk does not keep is not worth a warning:
+    /// the manifest has the date.
+    static func copyDates(of info: stat, to copy: Int32) {
+        // The person keeps being able to open and change what is theirs.
+        let own = OpenFolder.isDirectory(info) ? S_IRWXU : S_IRUSR | S_IWUSR
+        _ = fchmod(copy, info.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) | own)
+        if info.st_flags & UInt32(UF_HIDDEN) != 0 { _ = fchflags(copy, UInt32(UF_HIDDEN)) }
+        var list = attrlist()
+        list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        list.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+        var created = info.st_birthtimespec
+        _ = fsetattrlist(copy, &list, &created, MemoryLayout<timespec>.size, 0)
+        _ = futimens(copy, [info.st_atimespec, info.st_mtimespec])
+    }
+}
