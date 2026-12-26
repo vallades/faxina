@@ -19,6 +19,7 @@ public struct AlertStore: Sendable {
     private struct Document: Codable {
         var version = 1
         var alerts: [String: ActiveAlert]
+        var told: [String: Date]?
     }
 
     /// Defaults to `~/.faxina/alerts.json`.
@@ -39,14 +40,17 @@ public struct AlertStore: Sendable {
             guard data.count <= Self.largest else { throw refusal("o conteúdo não é o que a Faxina grava") }
             let document = try JSONDecoder().decode(Document.self, from: data)
             guard document.version == 1 else { throw refusal("foi gravado por outra versão da Faxina") }
-            var alerts: [AlertKind: ActiveAlert] = [:]
-            for (name, alert) in document.alerts {
-                guard let kind = AlertKind(rawValue: name) else {
-                    throw refusal("foi gravado por outra versão da Faxina")
+            func known<Value>(_ values: [String: Value]) throws -> [AlertKind: Value] {
+                var result: [AlertKind: Value] = [:]
+                for (name, value) in values {
+                    guard let kind = AlertKind(rawValue: name) else {
+                        throw refusal("foi gravado por outra versão da Faxina")
+                    }
+                    result[kind] = value
                 }
-                alerts[kind] = alert
+                return result
             }
-            return AlertBook(alerts: alerts)
+            return AlertBook(alerts: try known(document.alerts), told: try known(document.told ?? [:]))
         } catch let error as AlertStoreError {
             throw error
         } catch is DecodingError {
@@ -63,7 +67,8 @@ public struct AlertStore: Sendable {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let alerts = Dictionary(uniqueKeysWithValues: book.alerts.map { ($0.key.rawValue, $0.value) })
-            let data = try encoder.encode(Document(alerts: alerts))
+            let told = Dictionary(uniqueKeysWithValues: book.told.map { ($0.key.rawValue, $0.value) })
+            let data = try encoder.encode(Document(alerts: alerts, told: told))
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])

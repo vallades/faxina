@@ -64,35 +64,34 @@ import Testing
     @Test func shortLooksShareOneQuestion() async throws {
         let asked = Asked()
         var environment = try Sandbox().environment
+        // It only ends when the test says so, however slow the Mac is.
         environment.monitor.networkFlows = { _ in
-            asked.add()
-            Thread.sleep(forTimeInterval: 0.4)
+            asked.wait()
             return []
         }
         let model = NetworkModel(environment: environment)
         for _ in 0..<4 {
             let look = Task { await model.watch() }
+            while asked.count == 0 { try await Task.sleep(for: .milliseconds(5)) }
             try await Task.sleep(for: .milliseconds(30))
             look.cancel()
             await look.value
         }
-        #expect(asked.most == 1)
-        #expect(asked.count <= 2)
+        #expect(asked.count == 1)
+        asked.end()
     }
 
     private final class Asked: @unchecked Sendable {
         private let lock = NSLock()
-        private var now = 0
-        private(set) var most = 0
-        private(set) var count = 0
-        func add() {
-            lock.withLock {
-                now += 1
-                count += 1
-                most = max(most, now)
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) { self.lock.withLock { self.now -= 1 } }
+        private let answer = DispatchSemaphore(value: 0)
+        private var _count = 0
+        var count: Int { lock.withLock { _count } }
+        func wait() {
+            lock.withLock { _count += 1 }
+            answer.wait()
+            answer.signal()
         }
+        func end() { answer.signal() }
     }
 
     @Test func theSpeedNeedsTwoReadings() async throws {

@@ -103,6 +103,7 @@ struct Sandbox: Sendable {
             isRunning: { _ in false }, quit: { _ in },
             monitor: .none, menuBar: MenuBarPreference(load: { true }, save: { _ in }),
             alertPreference: AlertPreference(load: { AlertLimits() }, save: { _ in }),
+            noticePreference: NoticePreference(load: { NoticeSettings() }, save: { _ in }), notifier: .none,
             loadSettings: { UserSettings(roots: config.roots, protectedPaths: [], idleDays: 0) },
             saveSettings: { _, _ in })
     }
