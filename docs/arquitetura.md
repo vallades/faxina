@@ -31,7 +31,8 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Safety/` | proteções de caminho, de Git e de arquivos em uso | pronto |
 | `Store/` | configuração, planos e histórico | pronto |
 | `Monitor/` | memória, CPU, energia, bateria e rede de agora | pronto |
-| `Act/` | apagar, Lixeira, clonar, arquivar | apagar e Lixeira prontos |
+| `Act/` | apagar, Lixeira, clonar | apagar e Lixeira prontos |
+| `Archive/` | copiar para um HD externo e conferir | motor pronto, sem tela |
 
 ## O app
 
@@ -207,6 +208,33 @@ O Homebrew roda com `HOMEBREW_NO_AUTO_UPDATE` e `HOMEBREW_FORCE_API_AUTO_UPDATE`
 **"Em dia" só com prova.** Se o app não diz a própria versão, se a lista tem algo que a Faxina não entende, se só cita versões antigas ou se o Homebrew usou uma lista guardada por falta de rede, a tela diz que não verificou. Quando o Homebrew só não cita um app, é isso que aparece.
 
 Se aparecer alguém novo para consultar desde o aviso, como um app recém-instalado, a tela mostra a lista outra vez e espera outro clique.
+
+## Arquivar em HD externo
+
+`Archiver` copia um arquivo ou uma pasta para um disco externo e confere o que foi gravado. Não tem como remover o original: isso é outro passo, com outra confirmação.
+
+1. **Checar** (`ArchiveCheck`, só lê). Recusa a pasta pessoal e as pastas padrão inteiras, `~/Library`, apps, bibliotecas de apps (Fotos, Música), itens ocultos, o que é protegido e o que está em uso. No destino, recusa o disco do Mac, imagem de disco, rede, só leitura, falta de espaço e formatos em que a cópia não foi testada.
+2. **Copiar** (`ArchiveCopier`) para `<nome>.copiando`, uma pasta criada só para isso. Cada arquivo é aberto sem seguir links, e o SHA-256 é calculado enquanto ele é lido. Links são copiados como links.
+3. **Ler de volta.** Depois de pedir ao disco para gravar tudo, cada arquivo é lido do HD, sem usar o que está na memória, e comparado.
+4. **Olhar o original de novo.** Se algo entrou, saiu ou mudou, a cópia não vale.
+5. **Gravar o manifesto** e só então dar o nome final aos dois, sem nunca ficar no lugar de algo que já existe.
+
+Se qualquer passo falhar, o que foi copiado continua no HD em `<nome>.copiando`. A Faxina não apaga nada lá.
+
+O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas e SHA-256. Não cita o Mac, o usuário nem para onde os links apontam, só o SHA-256 desse destino.
+
+O que cada formato não guarda:
+
+| Formato | Limite | O que a Faxina faz |
+|---|---|---|
+| APFS, Mac OS Expandido | nenhum conhecido para arquivos comuns | copia tudo |
+| exFAT, FAT32 | a parte extra de arquivos antigos do Mac (*resource fork*) | lista os arquivos antes; a cópia fica marcada como incompleta |
+| FAT32 | arquivos de 4 GB ou mais | recusa antes de copiar |
+| todos, menos APFS | datas arredondadas (até 2 s no FAT32) | a data exata fica no manifesto |
+
+Permissões não contam como diferença, e as do sistema não são copiadas. Um HD com defeito pode responder da própria memória em vez do disco: isso está fora do alcance de qualquer programa.
+
+`scripts/testar-discos.sh` roda os testes em discos de verdade, um de cada formato, criados como imagens numa pasta temporária. O CI usa só a parte que não precisa montar discos.
 
 ## Verificação inteligente
 
