@@ -46,20 +46,25 @@ public struct ArchiveReview: Sendable, Equatable {
 public enum ArchiveError: Error, Sendable, Equatable, LocalizedError {
     /// Nothing was written.
     case refused(String)
+    /// The same, because of the folders protected in the settings.
+    case protected(String)
     /// The same, because the name is taken there.
     case nameTaken(String)
     /// An earlier copy of the same item did not end, and is still at this path.
     case leftover(String)
     /// Stopped halfway. The original is as it was, and what was copied is still at `leftover`.
     case interrupted(String, leftover: String)
+    /// The same, because it was asked to stop.
+    case stopped(leftover: String)
 
     public var errorDescription: String? {
         switch self {
-        case .refused(let detail): detail
+        case .refused(let detail), .protected(let detail): detail
         case .nameTaken(let name): "Já existe “\(DisplayText.printable(name))” nessa pasta do HD. Escolha outro nome."
         case .leftover(let path):
             "Uma cópia que não terminou ainda está no HD: \(DisplayText.printable((path as NSString).lastPathComponent))."
         case .interrupted(let detail, _): detail
+        case .stopped: "A cópia parou a pedido."
         }
     }
 }
@@ -86,7 +91,7 @@ struct ArchiveCheck {
         let request = ArchiveRequest(source: SafetyFS.join(source), folder: SafetyFS.join(folder), name: request.name)
 
         if let reason = Self.refusal(name: request.name) { throw ArchiveError.refused(reason) }
-        if let reason = refusal(source: source, exclusions) { throw ArchiveError.refused(reason) }
+        try checkSource(source, exclusions)
 
         let item: ArchiveSource
         do {
@@ -112,6 +117,16 @@ struct ArchiveCheck {
         "aplibrary", "musiclibrary", "photolibrary", "photoslibrary", "tvlibrary",
     ]
 
+    func checkSource(_ source: [String], _ exclusions: FileExclusions) throws {
+        if exclusions.isProtected(downTo: source) {
+            throw ArchiveError.protected("Está numa pasta protegida nos Ajustes. Para arquivar, deixe de proteger a pasta.")
+        }
+        if exclusions.hasProtected(inside: source) {
+            throw ArchiveError.protected("Há uma pasta protegida nos Ajustes aqui dentro.")
+        }
+        if let reason = refusal(source: source, exclusions) { throw ArchiveError.refused(reason) }
+    }
+
     private func refusal(source: [String], _ exclusions: FileExclusions) -> String? {
         let folded = SafetyFS.folded(source)
         let home = SafetyFS.folded(exclusions.home)
@@ -135,12 +150,6 @@ struct ArchiveCheck {
             !(source.first == "Volumes" && folded.count == 4 && folded[2] == "users")
         else {
             return "Isso é uma pasta pessoal ou um disco inteiro. Escolha algo dentro."
-        }
-        if exclusions.isProtected(downTo: source) {
-            return "Está numa pasta protegida nos Ajustes. Para arquivar, deixe de proteger a pasta."
-        }
-        if exclusions.hasProtected(inside: source) {
-            return "Há uma pasta protegida nos Ajustes aqui dentro."
         }
         let first = SafetyFS.folded([inside.first ?? ""])[0]
         if ["library", "system", "applications"].contains(first), inside.count > 1 { return "É uma pasta do sistema ou de apps." }
@@ -167,7 +176,7 @@ struct ArchiveCheck {
         return nil
     }
 
-    func checkInUse(_ path: String) throws {
+    func checkInUse(_ path: String, toRemove: Bool = false) throws {
         let users: [OpenProcess]
         do {
             users = try inUse.snapshot().users(of: path, project: path)
@@ -175,7 +184,8 @@ struct ArchiveCheck {
             throw ArchiveError.refused("Não foi possível saber se está em uso: \(error.localizedDescription).")
         }
         // The indexer only reads, and a change made by anyone is noticed at the end.
-        if let user = users.first(where: { !["mdworker", "mdworker_shared"].contains($0.command) }) {
+        let harmless: Set<String> = toRemove ? [] : ["mdworker", "mdworker_shared"]
+        if let user = users.first(where: { !harmless.contains($0.command) }) {
             throw ArchiveError.refused(user.refusal)
         }
     }
@@ -217,7 +227,7 @@ struct ArchiveCheck {
         guard !volume.isReadOnly, faccessat(opened, ".", W_OK, AT_EACCESS) == 0 else {
             throw refuse("O Mac não consegue gravar nessa pasta do HD.")
         }
-        if exclusions.isProtected(downTo: folder) { throw refuse("A pasta do HD está protegida nos Ajustes.") }
+        if exclusions.isProtected(downTo: folder) { throw ArchiveError.protected("A pasta do HD está protegida nos Ajustes.") }
         let mount = SafetyFS.split(volume.path)
         for name in folder.dropFirst(folder.starts(with: mount) ? mount.count : 0) {
             if name.hasPrefix(".") { throw refuse("A pasta do HD está oculta.") }
@@ -272,7 +282,9 @@ struct ArchiveCheck {
             func refuse(_ reason: String) -> ArchiveError { .refused("\(Self.shown(shown)) \(reason)") }
             let id = SafetyFS.ID(
                 device: UInt64(truncatingIfNeeded: entry.info.st_dev), inode: UInt64(entry.info.st_ino))
-            guard !exclusions.isProtected(id: id) else { throw refuse("é uma pasta protegida nos Ajustes.") }
+            guard !exclusions.isProtected(id: id) else {
+                throw ArchiveError.protected("\(Self.shown(shown)) é uma pasta protegida nos Ajustes.")
+            }
             guard (request.name + "/" + entry.relative).utf8.count <= ArchiveSource.longestPath else {
                 throw refuse("tem um caminho longo demais.")
             }

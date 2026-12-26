@@ -119,7 +119,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 ## 8. Arquivamento
 
 - [x] Copiar um arquivo ou uma pasta para o HD, conferir o conteúdo e gravar um manifesto
-- [ ] Tela Arquivar: escolher, copiar e, numa segunda confirmação, mandar o original para a Lixeira
+- [x] Tela Arquivar: escolher, copiar e, numa segunda confirmação, mandar o original para a Lixeira
 - [ ] Lista do que foi arquivado, conferir de novo e continuar uma cópia interrompida
 
 **Telas:** arquivar.

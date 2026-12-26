@@ -5,12 +5,12 @@ import Testing
 @testable import FaxinaCore
 
 /// A fake home and, beside it, a folder that poses as the external disk.
-private struct ArchiveSandbox {
+struct ArchiveSandbox {
     let files: FileSandbox
 
     init() throws {
         files = try FileSandbox()
-        for folder in ["home/Projetos", "hd/Arquivo"] { try files.folder(folder) }
+        for folder in ["home/Projetos", "hd/Arquivo", "lixeira"] { try files.folder(folder) }
     }
 
     func remove() { files.remove() }
@@ -33,6 +33,28 @@ private struct ArchiveSandbox {
         if !flushing { hooks.sync = { _ in 0 } }
         return Archiver(
             config: files.config(protected: protected), history: history ?? files.history, inUse: inUse,
+            home: files.home, volume: { _ in disk }, hooks: hooks)
+    }
+
+    /// A Trash of its own, where things keep their names.
+    var throwAway: Remover.Trash {
+        let folder = path("lixeira")
+        return { url in
+            let place = URL(fileURLWithPath: folder + "/" + url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: place)
+            return place
+        }
+    }
+
+    var trashed: [String] { (try? FileManager.default.contentsOfDirectory(atPath: path("lixeira")).sorted()) ?? [] }
+
+    func remover(
+        protected: [String] = [], disk: ArchiveVolume? = nil, history: HistoryStore? = nil,
+        trash: Remover.Trash? = nil, hooks: ArchiveRemover.Hooks = .init()
+    ) -> ArchiveRemover {
+        let disk = disk ?? self.disk
+        return ArchiveRemover(
+            config: files.config(protected: protected), history: history ?? files.history, trash: trash ?? throwAway,
             home: files.home, volume: { _ in disk }, hooks: hooks)
     }
 
@@ -80,7 +102,7 @@ private struct ArchiveSandbox {
     func history() throws -> [HistoryEntry.Outcome] { try files.history.entries().map(\.outcome) }
 }
 
-private func message(_ body: () throws -> Void) -> String? {
+func message(_ body: () throws -> Void) -> String? {
     do {
         try body()
         return nil
@@ -569,7 +591,7 @@ private func message(_ body: () throws -> Void) -> String? {
         try sandbox.project()
         let archiver = sandbox.archiver(hooks: .init(didCopy: { _ in withUnsafeCurrentTask { $0?.cancel() } }))
         let review = try archiver.review(sandbox.request())
-        await #expect(throws: CancellationError.self) {
+        await #expect(throws: ArchiveError.stopped(leftover: review.workFolder)) {
             try await Task.detached { _ = try archiver.copy(review) }.value
         }
         #expect(!sandbox.exists("hd/Arquivo/filme"))
@@ -794,6 +816,53 @@ struct ArchiveDiskTests {
             #expect(abs(one.st_mtimespec.tv_sec - other.st_mtimespec.tv_sec) <= 2, "\(item)")
         }
         #expect(throws: ArchiveError.nameTaken(name)) { try archiver.review(request) }
+    }
+
+    /// From one external disk to another. Dates are rounded there, and an edit made right
+    /// after the start may look older than it.
+    @Test(arguments: disks) func removesAnOriginalFromAnotherDisk(disk: String) throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        let home = disk + "/casa " + UUID().uuidString.prefix(8)
+        let source = home + "/Projetos/filme"
+        for folder in [source, home + "/Projetos/fim"] {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        for (name, text) in [("filme/a.txt", "versao 1"), ("filme/vazio", ""), ("vazio.txt", ""), ("b.txt", "versao 1")] {
+            try Data(text.utf8).write(to: URL(fileURLWithPath: home + "/Projetos/" + name))
+        }
+        let (there, trash) = (sandbox.disk, home + "/Projetos/fim/")
+        func move(_ name: String, _ hooks: ArchiveRemover.Hooks = .init()) throws -> ArchiveRemoval {
+            let folder = URL(fileURLWithPath: home, isDirectory: true)
+            let archiver = Archiver(
+                config: sandbox.files.config(), history: sandbox.files.history, home: folder, volume: { _ in there },
+                hooks: .init(sync: { _ in 0 }))
+            let copy = try archiver.copy(try archiver.review(ArchiveRequest(
+                source: home + "/Projetos/" + name, folder: sandbox.path("hd/Arquivo"),
+                name: name + UUID().uuidString)))
+            // Past the seconds in which the copy itself was made.
+            sleep(3)
+            return try ArchiveRemover(
+                config: sandbox.files.config(), history: sandbox.files.history,
+                trash: {
+                    let place = URL(fileURLWithPath: trash + $0.lastPathComponent)
+                    try FileManager.default.moveItem(at: $0, to: place)
+                    return place
+                }, home: folder, volume: { _ in there }, hooks: hooks
+            ).moveOriginalToTrash(copy)
+        }
+        for (name, edited) in [("filme", "filme/a.txt"), ("b.txt", "b.txt")] {
+            let path = home + "/Projetos/" + edited
+            #expect(message {
+                _ = try move(name, .init(willMove: { try? Data("versao 2".utf8).write(to: URL(fileURLWithPath: path)) }))
+            }?.contains("mudou") == true)
+            #expect(FileManager.default.fileExists(atPath: path))
+        }
+        for name in ["filme", "vazio.txt"] {
+            #expect(try move(name).doubt == nil)
+            #expect(!FileManager.default.fileExists(atPath: home + "/Projetos/" + name))
+        }
     }
 
     /// More than fits, past the check.

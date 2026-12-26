@@ -10,6 +10,7 @@ public final class AppState {
     public let uninstall: UninstallModel
     public let launchItems: LaunchItemsModel
     public let updates: UpdatesModel
+    public let archive: ArchiveModel
     public let files: LargeFilesModel
     public let duplicates: DuplicatesModel
     public let downloads: LargeFilesModel
@@ -28,7 +29,9 @@ public final class AppState {
     public let history: HistoryModel
     let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
-    public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles || isChangingItem }
+    public var isActing: Bool { cleanup.isCleaning || junk.isCleaning || tools.isCleaning || isMovingFiles || isChangingItem || archive.isRemoving }
+    /// Also what must not be cut short, though it removes nothing.
+    public var isBusy: Bool { isActing || archive.isCopying }
     public var isUninstalling: Bool { uninstall.isMoving }
     public var isChangingItem: Bool { launchItems.changing != nil }
     public var isMovingFiles: Bool { uninstall.isMoving || movers.contains(where: \.isMoving) }
@@ -48,6 +51,7 @@ public final class AppState {
         uninstall = UninstallModel(environment: environment)
         launchItems = LaunchItemsModel(environment: environment)
         updates = UpdatesModel(environment: environment)
+        archive = ArchiveModel(environment: environment)
         files = LargeFilesModel(environment: environment)
         duplicates = DuplicatesModel(environment: environment)
         downloads = LargeFilesModel(environment: environment, place: .downloads)
@@ -74,6 +78,7 @@ public final class AppState {
             uninstall.reset()
             launchItems.reset()
             updates.reset()
+            archive.reset()
             movers.forEach { $0.reset() }
             trash.reset()
             alerts.forgetTrash()
@@ -95,6 +100,13 @@ public final class AppState {
         uninstall.onMoved = { [weak self] gone in
             if !gone.isEmpty { self?.noteRemoval() }
             self?.junk.note(gone: gone)
+        }
+        archive.isBlocked = { [weak self] in self?.isActing == true }
+        archive.onMoved = { [weak self] path in
+            guard let self else { return }
+            noteRemoval()
+            junk.note(gone: [path])
+            movers.forEach { $0.note(gone: [path]) }
         }
         let known = KnownCopies()
         junk.known = known
@@ -182,6 +194,6 @@ extension AppState {
 
 /// The screens that work today. The others are listed in the sidebar, disabled.
 enum Screen: String, CaseIterable {
-    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, uninstall, launchItems, updates, live, battery, network
+    case home, smartScan, projects, tools, junk, trash, downloads, largeFiles, duplicates, diskMap, archive, uninstall, launchItems, updates, live, battery, network
     case alerts, history, settings
 }

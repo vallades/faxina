@@ -38,6 +38,7 @@ public struct RootView: View {
         case .largeFiles: LargeFilesView(state: state)
         case .duplicates: DuplicatesView(state: state)
         case .diskMap: DiskMapView(state: state)
+        case .archive: ArchiveView(state: state)
         case .uninstall: UninstallView(state: state)
         case .launchItems: LaunchItemsView(state: state)
         case .updates: UpdatesView(state: state)

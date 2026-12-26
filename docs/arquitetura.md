@@ -32,7 +32,7 @@ CLI               App SwiftUI                    Servidor MCP (opcional)
 | `Store/` | configuração, planos e histórico | pronto |
 | `Monitor/` | memória, CPU, energia, bateria e rede de agora | pronto |
 | `Act/` | apagar, Lixeira, clonar | apagar e Lixeira prontos |
-| `Archive/` | copiar para um HD externo e conferir | motor pronto, sem tela |
+| `Archive/` | copiar para um HD externo, conferir e só então tirar o original | pronto |
 
 ## O app
 
@@ -211,7 +211,7 @@ Se aparecer alguém novo para consultar desde o aviso, como um app recém-instal
 
 ## Arquivar em HD externo
 
-`Archiver` copia um arquivo ou uma pasta para um disco externo e confere o que foi gravado. Não tem como remover o original: isso é outro passo, com outra confirmação.
+`Archiver` copia um arquivo ou uma pasta para um disco externo e confere o que foi gravado. Não tem como remover o original: isso é do `ArchiveRemover`, com outra confirmação.
 
 1. **Checar** (`ArchiveCheck`, só lê). Recusa a pasta pessoal e as pastas padrão inteiras, `~/Library`, apps, bibliotecas de apps (Fotos, Música), itens ocultos, o que é protegido e o que está em uso. Bibliotecas de apps e pastas protegidas também são recusadas quando estão dentro do que foi escolhido. No destino, recusa o disco do Mac, imagem de disco, rede, só leitura, falta de espaço e formatos em que a cópia não foi testada.
 2. **Copiar** (`ArchiveCopier`) para `<nome>.copiando`, uma pasta criada só para isso. Cada arquivo é aberto sem seguir links, e o SHA-256 é calculado enquanto ele é lido. Links são copiados como links.
@@ -223,6 +223,15 @@ Se qualquer passo falhar, o que foi copiado continua no HD em `<nome>.copiando`.
 
 O **manifesto** (`<nome>.faxina.json`) lista caminhos relativos, tamanhos, datas e SHA-256. Não cita o Mac, o usuário nem para onde os links apontam, só o SHA-256 desse destino.
 
+`ArchiveRemover` leva o original para a Lixeira, e não confia em nada do momento da cópia:
+
+1. O disco tem de ser o mesmo, e o manifesto, o que foi gravado com a cópia.
+2. O HD é lido de novo, inteiro, e comparado com o manifesto.
+3. O original é comparado com o manifesto: nada a mais, nada a menos, nada diferente.
+4. A leitura demora, e algo pode mudar depois de lido. Por isso a Faxina anota como cada item estava (tamanho, datas, inode) ao lê-lo, nos dois lados, e olha todos de novo logo antes de mover.
+5. Se algo estiver protegido, em uso, ou tiver mudado, o original fica. O mesmo vale para uma cópia incompleta, para o histórico que não pôde ser gravado e para quem pede para parar, até o último instante.
+6. A mudança para a Lixeira passa pelo mesmo `Remover` do resto do app.
+
 O que cada formato não guarda:
 
 | Formato | Limite | O que a Faxina faz |
@@ -233,7 +242,7 @@ O que cada formato não guarda:
 | FAT32 | arquivos de 4 GB ou mais | recusa antes de copiar |
 | todos, menos APFS | datas arredondadas (até 2 s no FAT32) | a data exata fica no manifesto |
 
-Etiquetas, comentários, ícones e datas vão junto, mas não são comparados na leitura de volta. A trava do Finder e as listas de permissões não vão. O `.DS_Store`, que guarda a janela do Finder, é copiado, mas não conta como mudança do original. Um HD com defeito pode responder da própria memória em vez do disco: isso está fora do alcance de qualquer programa.
+Etiquetas, comentários, ícones e datas vão junto, mas não são comparados na leitura de volta. A trava do Finder e as listas de permissões não vão. O `.DS_Store`, que guarda a janela do Finder, é copiado, mas não conta como mudança do original nem da cópia. Em exFAT e FAT32, um programa que altere um arquivo já conferido, sem mudar o tamanho, e depois ponha a data de volta não é percebido: esses formatos não registram a mudança. Um HD com defeito pode responder da própria memória em vez do disco: isso está fora do alcance de qualquer programa.
 
 `scripts/testar-discos.sh` roda os testes em discos de verdade, um de cada formato, criados como imagens numa pasta temporária. O CI usa só a parte que não precisa montar discos.
 

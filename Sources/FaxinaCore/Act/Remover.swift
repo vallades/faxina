@@ -96,6 +96,8 @@ public struct Remover: Sendable {
                     return try trash(URL(fileURLWithPath: path, isDirectory: true))
                 } catch let error as RemoverError {
                     throw error
+                } catch let error as CancellationError {
+                    throw error
                 } catch {
                     throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
                 }
@@ -136,10 +138,14 @@ public struct Remover: Sendable {
             destination = try trash(URL(fileURLWithPath: path, isDirectory: false))
         } catch let error as RemoverError {
             throw error
+        } catch let error as CancellationError {
+            throw error
         } catch {
             throw RemoverError.failed(path: path, detail: SystemMessage.describe(error), partial: false)
         }
-        if let destination, case .success(let arrived) = SafetyFS.lstat(destination.path),
+        // On exFAT and FAT32 an empty file has no place of its own on the disk, and its
+        // number changes with its name.
+        if info.st_size > 0, let destination, case .success(let arrived) = SafetyFS.lstat(destination.path),
             arrived.id.device != expecting.device || arrived.id.inode != expecting.inode
         {
             throw RemoverError.failed(

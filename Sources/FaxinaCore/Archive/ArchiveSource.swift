@@ -26,6 +26,8 @@ struct ArchiveSource {
     let isFolder: Bool
     /// The disk notes every change of a file on a date nobody can put back.
     let notesChanges: Bool
+    /// Seconds that a change may seem older than it is.
+    let dateStep: TimeInterval
 
     /// Longest path from the folder that receives the copy: what is opened by path must
     /// fit in `PATH_MAX`.
@@ -41,6 +43,7 @@ struct ArchiveSource {
         guard statfs(path, &system) == 0 else { throw RemoverError.changed(path) }
         let format = withUnsafeBytes(of: &system.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         notesChanges = ["apfs", "hfs"].contains(format)
+        dateStep = format == "apfs" ? 0 : 2
     }
 
     /// The item first, then everything inside, in the same order every time.

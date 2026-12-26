@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// With the icon in the menu bar, the app goes on there. Closing the window during a
     /// cleaning also leaves it running; the Dock and the Window menu bring the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !state.isActing && !state.menuBar.isOn
+        !state.isBusy && !state.menuBar.isOn
     }
 
     @objc private func windowDidBecomeMain(_ notification: Notification) {
@@ -127,12 +127,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting during a removal would leave a folder half removed.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard state.isActing else { return .terminateNow }
+        guard state.isBusy else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
         if state.isUninstalling {
             alert.messageText = "Um app ainda está sendo desinstalado."
             alert.informativeText = "Se sair agora, o que falta fica onde está, e um agente do app pode ficar parado até você entrar de novo no Mac."
+        } else if state.archive.isCopying {
+            alert.messageText = "Uma cópia para o HD ainda está em andamento."
+            alert.informativeText = "Se sair agora, a cópia fica pela metade no HD. O original não é tocado."
+        } else if state.archive.isRemoving {
+            alert.messageText = "O HD ainda está sendo conferido."
+            alert.informativeText = "Se sair agora, o original pode ficar no Mac. A cópia no HD não muda."
         } else if state.isMovingFiles {
             alert.messageText = "Ainda há arquivos sendo movidos."
             alert.informativeText = "Se sair agora, os que faltam ficam onde estão."

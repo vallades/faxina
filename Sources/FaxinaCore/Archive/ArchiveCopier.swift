@@ -64,6 +64,25 @@ struct ArchiveCopier {
         }
     }
 
+    /// How something was when it was read, to tell later whether it still is.
+    struct Look: Equatable {
+        private var stamp: Stamp
+        private var size: Int64
+        private var modified: String
+        private var type: mode_t
+
+        init(_ info: stat) {
+            stamp = Stamp(info)
+            size = info.st_size
+            modified = ArchiveManifest.text(info.st_mtimespec)
+            type = info.st_mode & S_IFMT
+            // What is inside a folder is looked at on its own, and an empty file has no
+            // lasting number on exFAT and FAT32.
+            if type == S_IFDIR { (size, modified, stamp.changedSeconds, stamp.changedNanoseconds) = (0, "", 0, 0) }
+            if type == S_IFREG, size == 0 { stamp.inode = 0 }
+        }
+    }
+
     func copy() throws -> Copied {
         var copied = Copied()
         var done: Int64 = 0
@@ -224,21 +243,30 @@ struct ArchiveCopier {
 
     // MARK: - Reading it back
 
-    /// Compares what the disk gives back with `items`, below the open `folder`.
+    /// Compares what the disk gives back with `items`, below the open `folder`. Later than
+    /// the copy, what the Finder keeps there does not count. `saw` receives how each one
+    /// was when it was read.
     static func verify(
-        _ items: [ArchiveManifest.Item], in folder: Int32, progress: (Int64, String) -> Void = { _, _ in }
+        _ items: [ArchiveManifest.Item], in folder: Int32, isNew: Bool = true,
+        saw: (String, Look) -> Void = { _, _ in }, progress: (Int64, String) -> Void = { _, _ in }
     ) throws {
         let parents = Parents(folder)
-        for item in items where item.isMissing != true {
+        for item in items where item.isMissing != true && (isNew || !isWindow(item.path, item.kind)) {
             try Task.checkCancellation()
             switch item.kind {
             case .folder:
                 let opened = openat(folder, item.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
                 guard opened >= 0 else { throw missing(errno, item.path) }
-                close(opened)
+                defer { close(opened) }
+                var info = stat()
+                guard fstat(opened, &info) == 0 else { throw disk(errno, item.path) }
+                saw(item.path, Look(info))
             case .link:
                 let last = (item.path as NSString).lastPathComponent
                 let parent = try parents.folder(of: item.path)
+                var info = stat()
+                guard fstatat(parent, last, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw missing(errno, item.path) }
+                saw(item.path, Look(info))
                 guard let target = ArchiveFile.target(Array(last.utf8CString), in: parent),
                     ArchiveFile.digest(ofTarget: target) == item.sha256
                 else { throw different(item.path) }
@@ -250,6 +278,7 @@ struct ArchiveCopier {
                 guard fstat(copy, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == item.size else {
                     throw different(item.path)
                 }
+                saw(item.path, Look(info))
                 ArchiveFile.forget(copy, size: info.st_size)
                 do {
                     let read = try ArchiveFile.digest(copy, isDisk: true) { progress($0, item.path) }
@@ -264,20 +293,34 @@ struct ArchiveCopier {
         }
     }
 
+    /// Everything is still as `looks` says, below the open `folder`. Reads no content.
+    static func lookAgain(_ looks: [String: Look], in folder: Int32) throws {
+        for (path, look) in looks {
+            try Task.checkCancellation()
+            var info = stat()
+            guard fstatat(folder, path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0 else { throw missing(errno, path) }
+            guard Look(info) == look else {
+                throw Problem(message: "A cópia foi mexida no HD durante a conferência: \(ArchiveCheck.shown(path)). Tente de novo.")
+            }
+        }
+    }
+
     // MARK: - The original, again
 
     /// Written by the Finder whenever someone looks at a folder. It holds how the window
     /// looked, and it is no reason to throw away hours of copying.
     private static let finderFile = ".DS_Store"
 
+    private static func isWindow(_ path: String, _ kind: ArchiveManifest.Kind?) -> Bool {
+        kind == .file && path.hasSuffix("/" + finderFile)
+    }
+
     /// Throws unless the original still is what was copied. A file is read again unless it
     /// is the very one that was read, from before `since`, on a disk that can tell.
     static func compare(
-        _ source: ArchiveSource, with items: [ArchiveManifest.Item], stamps: [String: Stamp], since: Date
+        _ source: ArchiveSource, with items: [ArchiveManifest.Item], stamps: [String: Stamp], since: Date,
+        saw: (String, Look) -> Void = { _, _ in }, progress: (Int64, String) -> Void = { _, _ in }
     ) throws {
-        func isWindow(_ path: String, _ kind: ArchiveManifest.Kind?) -> Bool {
-            kind == .file && path.hasSuffix("/" + finderFile)
-        }
         guard let name = items.first?.path else { throw changed("") }
         let known = Dictionary(items.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = 0
@@ -286,6 +329,7 @@ struct ArchiveCopier {
             if isWindow(path, entry.kind) { return }
             guard let item = known[path], item.kind == entry.kind else { throw changed(path) }
             seen += 1
+            saw(path, Look(entry.info))
             switch item.kind {
             case .folder: break
             case .link:
@@ -297,12 +341,12 @@ struct ArchiveCopier {
                 if source.notesChanges, stamps[path] == Stamp(entry.info),
                     ArchiveManifest.text(entry.info.st_mtimespec) == item.modified,
                     OpenFolder.date(entry.info.st_ctimespec) < since
-                { return }
+                { return progress(entry.info.st_size, path) }
                 let file = openat(entry.directory, entry.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
                 guard file >= 0 else { throw original(errno, path) }
                 defer { close(file) }
                 do {
-                    guard try ArchiveFile.digest(file, isDisk: false).sha == item.sha256,
+                    guard try ArchiveFile.digest(file, isDisk: false, progress: { progress($0, path) }).sha == item.sha256,
                         try ArchiveFile.forkDigest(file, isDisk: false) == item.forkSHA256
                     else { throw changed(path) }
                 } catch let failure as ArchiveFile.Failure {
@@ -313,12 +357,24 @@ struct ArchiveCopier {
         guard seen == items.count(where: { !isWindow($0.path, $0.kind) }) else { throw changed(name) }
     }
 
+    /// The original, called `name` in `looks`, is still as they say, with nothing new.
+    static func lookAgain(_ looks: [String: Look], at source: ArchiveSource, named name: String) throws {
+        var seen = 0
+        try source.walk(visit: { entry in
+            let path = entry.relative.isEmpty ? name : name + "/" + entry.relative
+            if isWindow(path, entry.kind) { return }
+            guard looks[path] == Look(entry.info) else { throw changed(path) }
+            seen += 1
+        })
+        guard seen == looks.count else { throw changed(name) }
+    }
+
     // MARK: - Messages
 
     struct Problem: Error, Equatable { var message: String }
 
     static func changed(_ path: String) -> Problem {
-        Problem(message: "O original mudou durante a cópia: \(ArchiveCheck.shown(path)).")
+        Problem(message: "O original mudou desde o começo da cópia: \(ArchiveCheck.shown(path)).")
     }
 
     static func different(_ path: String) -> Problem {
