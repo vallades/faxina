@@ -102,13 +102,13 @@ public struct Archiver: Sendable {
             let made = try Remover.withoutDownloads {
                 try ArchiveFile.leavingAccessDates { try copy(review, id: id, startedAt: startedAt, progress) }
             }
-            var copy = ArchiveCopy(
+            var finished = ArchiveCopy(
                 id: id, review: review, startedAt: startedAt, finishedAt: Date(),
                 withoutAttributes: made.copied.withoutAttributes,
                 isIncomplete: review.isIncomplete || made.copied.isIncomplete, manifestSHA256: made.manifest,
                 stamps: made.copied.stamps)
-            do { try end(.done, "para \(review.destination)") } catch { copy.historyProblem = error.localizedDescription }
-            return copy
+            do { try end(.done, "para \(review.destination)") } catch { finished.historyProblem = error.localizedDescription }
+            return finished
         } catch let error as CancellationError {
             try? end(.failed, "Cópia cancelada. O original não foi tocado.")
             throw error
