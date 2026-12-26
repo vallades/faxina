@@ -62,6 +62,22 @@ enum ArchiveFile {
         return (ArchiveManifest.text(hash.finalize()), size)
     }
 
+    /// How exFAT and FAT32 keep a link: a file of this size that starts like this. A common
+    /// file that looks the same comes back as a link.
+    static let linkFileSize = 1067
+    static func looksLikeLink(_ descriptor: Int32) -> Bool {
+        var start = [UInt8](repeating: 0, count: 5)
+        return pread(descriptor, &start, 5, 0) != 5 || start == Array("XSym\n".utf8)
+    }
+
+    /// Runs `body` without macOS noting that what it reads was opened.
+    static func leavingAccessDates<T>(_ body: () throws -> T) rethrows -> T {
+        let policy = getiopolicy_np(IOPOL_TYPE_VFS_ATIME_UPDATES, IOPOL_SCOPE_THREAD)
+        setiopolicy_np(IOPOL_TYPE_VFS_ATIME_UPDATES, IOPOL_SCOPE_THREAD, IOPOL_ATIME_UPDATES_OFF)
+        defer { setiopolicy_np(IOPOL_TYPE_VFS_ATIME_UPDATES, IOPOL_SCOPE_THREAD, max(policy, 0)) }
+        return try body()
+    }
+
     // MARK: - Links
 
     /// Where it points, as raw bytes: it may not be text.
@@ -145,6 +161,8 @@ enum ArchiveFile {
     /// Dates and permissions. What the disk does not keep is not worth a warning:
     /// the manifest has the date.
     static func copyDates(of info: stat, to copy: Int32) {
+        // First: it pulls the date of creation back when that one is later.
+        _ = futimens(copy, [info.st_atimespec, info.st_mtimespec])
         // The person keeps being able to open and change what is theirs.
         let own = OpenFolder.isDirectory(info) ? S_IRWXU : S_IRUSR | S_IWUSR
         _ = fchmod(copy, info.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) | own)
@@ -154,6 +172,5 @@ enum ArchiveFile {
         list.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
         var created = info.st_birthtimespec
         _ = fsetattrlist(copy, &list, &created, MemoryLayout<timespec>.size, 0)
-        _ = futimens(copy, [info.st_atimespec, info.st_mtimespec])
     }
 }

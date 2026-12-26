@@ -2,7 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// A copy that was read back and matches the original.
+/// A copy whose content was read back and matches the original.
 public struct ArchiveCopy: Sendable, Equatable {
     public var id: String
     public var review: ArchiveReview
@@ -11,16 +11,21 @@ public struct ArchiveCopy: Sendable, Equatable {
     public var finishedAt: Date
     /// Files and folders that arrived without some tag, icon or comment.
     public var withoutAttributes: Int
+    /// Something the disk does not keep was left behind, even if it only appeared after
+    /// the review. The original has to stay.
+    public var isIncomplete: Bool
     /// Of the manifest, so that another one put in its place is noticed.
     public var manifestSHA256: String
     /// The copy is fine, but the history could not say so.
     public var historyProblem: String?
+    /// How each file of the original was when it was read.
+    var stamps: [String: ArchiveCopier.Stamp]
 
     public var manifestPath: String { review.destination + ArchiveManifest.suffix }
 }
 
-/// Copies files and folders to an external disk and checks every byte. It cannot
-/// take the original away.
+/// Copies files and folders to an external disk and checks every byte of their content.
+/// Tags, comments and dates go along, but are not compared. It cannot take the original away.
 public struct Archiver: Sendable {
     static let planID = "arquivar"
 
@@ -28,21 +33,21 @@ public struct Archiver: Sendable {
     private let history: HistoryStore
     private let home: URL
     private let inUse: InUseGuard
-    private let volume: @Sendable (String) -> ArchiveVolume?
+    private let volume: @Sendable (Int32) -> ArchiveVolume?
     private let hooks: ArchiveCopier.Hooks
 
     /// `config.protectedPaths` must be absolute.
     public init(
         config: Config, history: HistoryStore = HistoryStore(), inUse: InUseGuard = InUseGuard(),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        volume: @escaping @Sendable (String) -> ArchiveVolume? = { ArchiveVolume.read($0) }
+        volume: @escaping @Sendable (Int32) -> ArchiveVolume? = { ArchiveVolume.read($0) }
     ) {
         self.init(config: config, history: history, inUse: inUse, home: home, volume: volume, hooks: .init())
     }
 
     init(
         config: Config, history: HistoryStore, inUse: InUseGuard = InUseGuard(), home: URL,
-        volume: @escaping @Sendable (String) -> ArchiveVolume?, hooks: ArchiveCopier.Hooks
+        volume: @escaping @Sendable (Int32) -> ArchiveVolume?, hooks: ArchiveCopier.Hooks
     ) {
         self.config = config
         self.history = history
@@ -94,15 +99,22 @@ public struct Archiver: Sendable {
         }
 
         do {
-            let made = try Remover.withoutDownloads { try copy(review, id: id, startedAt: startedAt, progress) }
+            let made = try Remover.withoutDownloads {
+                try ArchiveFile.leavingAccessDates { try copy(review, id: id, startedAt: startedAt, progress) }
+            }
             var copy = ArchiveCopy(
                 id: id, review: review, startedAt: startedAt, finishedAt: Date(),
-                withoutAttributes: made.withoutAttributes, manifestSHA256: made.manifest)
+                withoutAttributes: made.copied.withoutAttributes,
+                isIncomplete: review.isIncomplete || made.copied.isIncomplete, manifestSHA256: made.manifest,
+                stamps: made.copied.stamps)
             do { try end(.done, "para \(review.destination)") } catch { copy.historyProblem = error.localizedDescription }
             return copy
         } catch let error as CancellationError {
             try? end(.failed, "Cópia cancelada. O original não foi tocado.")
             throw error
+        } catch let unconfirmed as Unconfirmed {
+            try? end(.failed, unconfirmed.message)
+            throw ArchiveError.interrupted(unconfirmed.message, leftover: review.destination)
         } catch let error as ArchiveError {
             try? end(.failed, error.localizedDescription)
             throw error
@@ -115,7 +127,7 @@ public struct Archiver: Sendable {
 
     private func copy(
         _ review: ArchiveReview, id: String, startedAt: Date, _ progress: @escaping @Sendable (ArchiveProgress) -> Void
-    ) throws -> (withoutAttributes: Int, manifest: String) {
+    ) throws -> (copied: ArchiveCopier.Copied, manifest: String) {
         let request = review.request
         let workName = request.name + ArchiveCheck.workSuffix
         let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC
@@ -123,7 +135,7 @@ public struct Archiver: Sendable {
         guard folder >= 0 else { throw ArchiveError.refused("Não foi possível abrir a pasta do HD.") }
         defer { close(folder) }
         // The disk may have been swapped between looking and opening.
-        guard let now = volume(request.folder), now.isSame(as: review.volume) else {
+        guard let now = volume(folder), now.isSame(as: review.volume) else {
             throw ArchiveError.refused("O disco não é mais o que foi conferido. Confira de novo.")
         }
         guard mkdirat(folder, workName, S_IRWXU) == 0 else {
@@ -140,7 +152,7 @@ public struct Archiver: Sendable {
             source: source, name: request.name, volume: review.volume, work: work, total: review.size, hooks: hooks,
             progress: progress)
         let copied = try copier.copy()
-        try sync(review.volume)
+        try sync(review.volume, folder)
 
         hooks.willVerify()
         var done = review.size
@@ -148,21 +160,28 @@ public struct Archiver: Sendable {
             done += count
             progress(ArchiveProgress(phase: .verifying, done: done, total: review.size * 2, item: item))
         }
-        try ArchiveCopier.compare(source, with: copied.items, since: startedAt)
+        try ArchiveCopier.compare(source, with: copied.items, stamps: copied.stamps, since: startedAt)
 
         let manifest = try writeManifest(
             ArchiveManifest(id: id, name: request.name, createdAt: startedAt, items: copied.items),
             named: request.name + ArchiveManifest.suffix, in: work)
         hooks.willPublish()
         try Task.checkCancellation()
-        for name in [request.name, request.name + ArchiveManifest.suffix] {
-            try publish(name, from: work, to: folder)
-        }
+        try publish([request.name, request.name + ArchiveManifest.suffix], from: work, to: folder, review.volume)
         // Stays when the Finder left something of its own there.
         _ = unlinkat(folder, workName, AT_REMOVEDIR)
-        try sync(review.volume)
-        return (copied.withoutAttributes, manifest)
+        do {
+            try sync(review.volume, folder)
+        } catch {
+            throw Unconfirmed(
+                message: "A cópia foi conferida e está no HD, mas o disco não confirmou que terminou de gravar. "
+                    + "Religue o HD e veja se ela está lá.")
+        }
+        return (copied, manifest)
     }
+
+    /// Everything was checked and has its name, and the disk failed after that.
+    private struct Unconfirmed: Error { var message: String }
 
     /// Returns the digest of what was written, after reading it back.
     private func writeManifest(_ manifest: ArchiveManifest, named name: String, in work: Int32) throws -> String {
@@ -182,7 +201,24 @@ public struct Archiver: Sendable {
         }
     }
 
-    /// Gives a finished item its place, never over another one.
+    /// The copy and its manifest get their names, or neither does.
+    private func publish(_ names: [String], from work: Int32, to folder: Int32, _ volume: ArchiveVolume) throws {
+        do {
+            try ArchiveCheck.checkFree(names, in: folder, volume)
+        } catch ArchiveError.nameTaken(let name) {
+            throw taken(EEXIST, name)
+        }
+        for (index, name) in names.enumerated() {
+            do {
+                try publish(name, from: work, to: folder)
+            } catch {
+                for done in names[..<index].reversed() { try? publish(done, from: folder, to: work) }
+                throw error
+            }
+        }
+    }
+
+    /// Never over another one.
     private func publish(_ name: String, from work: Int32, to folder: Int32) throws {
         if renameatx_np(work, name, folder, name, UInt32(RENAME_EXCL)) == 0 { return }
         // exFAT cannot promise it, so it is asked right before.
@@ -198,8 +234,10 @@ public struct Archiver: Sendable {
             message: "Apareceu \(ArchiveCheck.shown(name)) no HD durante a cópia. O que foi copiado está inteiro, numa pasta ao lado.")
     }
 
-    private func sync(_ volume: ArchiveVolume) throws {
+    private func sync(_ volume: ArchiveVolume, _ folder: Int32) throws {
         let problem = hooks.sync(volume.path)
         guard problem == 0 else { throw ArchiveCopier.disk(problem, volume.name) }
+        // The path may lead to another disk by now. The open folder does not.
+        guard let now = self.volume(folder), now.isSame(as: volume) else { throw ArchiveCopier.disk(ENXIO, volume.name) }
     }
 }

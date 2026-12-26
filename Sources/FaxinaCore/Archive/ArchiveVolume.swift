@@ -64,14 +64,18 @@ public struct ArchiveVolume: Sendable, Equatable {
         path == other.path && device == other.device && uuid == other.uuid && format == other.format
     }
 
-    /// `nil` when macOS does not say enough to trust it.
-    public static func read(_ path: String) -> ArchiveVolume? {
+    /// Of the disk that holds an open folder: a path may lead somewhere else by the time
+    /// it is used. `nil` when macOS does not say enough to trust it.
+    public static func read(_ folder: Int32) -> ArchiveVolume? {
         var system = statfs()
-        guard statfs(path, &system) == 0 else { return nil }
+        var opened = stat()
+        guard fstatfs(folder, &system) == 0, fstat(folder, &opened) == 0 else { return nil }
         let mount = text(&system.f_mntonname, Int(MAXPATHLEN))
         let source = text(&system.f_mntfromname, Int(MAXPATHLEN))
         let format = text(&system.f_fstypename, Int(MFSTYPENAMELEN))
-        guard case .success(let info) = SafetyFS.stat(mount) else { return nil }
+        guard case .success(let info) = SafetyFS.stat(mount),
+            info.id.device == UInt64(truncatingIfNeeded: opened.st_dev)
+        else { return nil }
 
         let keys: Set<URLResourceKey> = [
             .volumeNameKey, .volumeUUIDStringKey, .volumeMaximumFileSizeKey, .volumeSupportsSymbolicLinksKey,
@@ -104,7 +108,8 @@ public struct ArchiveVolume: Sendable, Equatable {
                 let connection = description[kDADiskDescriptionDeviceProtocolKey as String] as? String
             else { return nil }
             isVirtual = connection == "Virtual Interface"
-            let isInternal = description[kDADiskDescriptionDeviceInternalKey as String] as? Bool ?? false
+            // Not saying counts as being the one of the Mac.
+            let isInternal = description[kDADiskDescriptionDeviceInternalKey as String] as? Bool ?? true
             // The card reader of the Mac is internal, the card is not.
             let isRemovable = description[kDADiskDescriptionMediaRemovableKey as String] as? Bool ?? false
             isExternal = !isVirtual && (!isInternal || isRemovable)

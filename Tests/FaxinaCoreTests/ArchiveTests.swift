@@ -135,7 +135,7 @@ private func message(_ body: () throws -> Void) -> String? {
         }
         let text = message { _ = try sandbox.archiver(protected: ["hd"]).review(sandbox.request()) }
         #expect(text?.contains("HD está protegida") == true)
-        // Known by a link from elsewhere: only its identity gives it away.
+        // Protected through a link from elsewhere.
         #expect(symlink(sandbox.path("home/Projetos/filme/cenas"), sandbox.path("home/apelido")) == 0)
         #expect(message { _ = try sandbox.archiver(protected: ["home/apelido"]).review(sandbox.request()) } != nil)
     }
@@ -169,8 +169,12 @@ private func message(_ body: () throws -> Void) -> String? {
         defer { sandbox.remove() }
         try sandbox.project()
         let real = Archiver(config: sandbox.files.config(), history: sandbox.files.history, home: sandbox.files.home)
-        #expect(message { _ = try real.review(sandbox.request()) } != nil)
-        let volume = try #require(ArchiveVolume.read(sandbox.path("hd")))
+        // The machine that runs this may itself have a disk that is a file.
+        let reason = message { _ = try real.review(sandbox.request()) }
+        #expect(reason?.contains("disco do Mac") == true || reason?.contains("imagem de disco") == true)
+        let folder = open(sandbox.path("hd"), O_RDONLY)
+        defer { close(folder) }
+        let volume = try #require(ArchiveVolume.read(folder))
         #expect(volume.isLocal)
         #expect(volume.free > 0)
     }
@@ -211,6 +215,66 @@ private func message(_ body: () throws -> Void) -> String? {
         #expect(message { _ = try sandbox.archiver().review(sandbox.request()) }?.contains("tail") == true)
         let broken = InUseGuard(executableURL: URL(fileURLWithPath: "/usr/bin/false"))
         #expect(message { _ = try sandbox.archiver(inUse: broken).review(sandbox.request()) }?.contains("em uso") == true)
+    }
+
+    @Test func refusesTheLibrariesOfApps() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        for folder in ["home/Projetos/filme/Fotos.photoslibrary", "hd/Backups.backupdb/x", "hd/Fotos.photoslibrary/x"] {
+            try sandbox.files.folder(folder)
+        }
+        #expect(message { _ = try sandbox.archiver().review(sandbox.request()) }?.contains("biblioteca") == true)
+        try FileManager.default.removeItem(atPath: sandbox.path("home/Projetos/filme/Fotos.photoslibrary"))
+        for folder in ["hd/Backups.backupdb/x", "hd/Fotos.photoslibrary/x"] {
+            let request = ArchiveRequest(source: sandbox.path("home/Projetos/filme"), folder: sandbox.path(folder))
+            #expect(message { _ = try sandbox.archiver().review(request) }?.contains("é de um app") == true)
+        }
+    }
+
+    /// Where attributes live in `._` files, those follow the copy over whatever is there.
+    @Test(arguments: ["._filme", "._filme.faxina.json", "._filme.copiando"])
+    func refusesTheNameOfACompanion(name: String) throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        try sandbox.files.file("hd/Arquivo/" + name, kilobytes: 1)
+        _ = try sandbox.archiver().review(sandbox.request())
+        var disk = sandbox.disk
+        disk.format = "exfat"
+        #expect(throws: ArchiveError.self) { try sandbox.archiver(disk: disk).review(sandbox.request()) }
+    }
+
+    /// exFAT and FAT32 would give it back as a link.
+    @Test func refusesAFileWrittenLikeALink() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let text = "XSym\n0004\n" + String(repeating: " ", count: 1057)
+        try Data(text.utf8).write(to: URL(fileURLWithPath: sandbox.path("home/Projetos/filme/parece")))
+        _ = try sandbox.archiver().review(sandbox.request())
+        var disk = sandbox.disk
+        disk.format = "exfat"
+        #expect(message { _ = try sandbox.archiver(disk: disk).review(sandbox.request()) }?.contains("parece") == true)
+    }
+
+    @Test func countsTheNameInTheLengthOfThePath() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        let part = String(repeating: "p", count: 200)
+        // Created one inside the other: the whole path is longer than a call accepts.
+        try sandbox.files.folder("home/Projetos/fundo")
+        var folder = open(sandbox.path("home/Projetos/fundo"), O_RDONLY)
+        for _ in 0..<4 {
+            #expect(mkdirat(folder, part, 0o700) == 0)
+            let next = openat(folder, part, O_RDONLY)
+            close(folder)
+            folder = next
+        }
+        close(folder)
+        _ = try sandbox.archiver().review(sandbox.request("home/Projetos/fundo"))
+        let long = sandbox.request("home/Projetos/fundo", name: String(repeating: "n", count: 240))
+        #expect(message { _ = try sandbox.archiver().review(long) }?.contains("longo demais") == true)
     }
 
     @Test func refusesWhatIsNotAFile() throws {
@@ -513,6 +577,145 @@ private func message(_ body: () throws -> Void) -> String? {
         #expect(try sandbox.history() == [.started, .failed])
     }
 
+    /// The review did not see it, and the disk does not keep it.
+    @Test(arguments: [true, false]) func whatAppearsAndIsLostIsCounted(isLink: Bool) throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.files.file("home/Projetos/filme/a", kilobytes: 1)
+        try sandbox.files.file("home/Projetos/filme/sub/b", kilobytes: 1)
+        var disk = sandbox.disk
+        (disk.format, disk.keepsLinks) = ("exfat", false)
+        let sub = sandbox.path("home/Projetos/filme/sub")
+        let archiver = sandbox.archiver(disk: disk, hooks: .init(didCopy: {
+            guard $0 == "a" else { return }
+            if isLink { symlink("b", sub + "/link") } else { setxattr(sub + "/b", XATTR_RESOURCEFORK_NAME, "fork", 4, 0, 0) }
+        }))
+        let review = try archiver.review(sandbox.request())
+        #expect(!review.isIncomplete)
+        let copy = try archiver.copy(review)
+        #expect(copy.isIncomplete)
+    }
+
+    /// Two folders down, with a file of the same size and date, as packages have.
+    @Test func noticesAnotherFolderInPlaceOfTheOriginal() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        for (folder, text) in [("filme/pacotes/um", "versao 1"), ("outro", "versao 2")] {
+            try sandbox.files.folder("home/Projetos/" + folder)
+            let file = sandbox.path("home/Projetos/" + folder + "/package.json")
+            try Data(text.utf8).write(to: URL(fileURLWithPath: file))
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 499_162_500)], ofItemAtPath: file)
+        }
+        usleep(50_000)
+        let (now, away, other) = (
+            sandbox.path("home/Projetos/filme/pacotes/um"), sandbox.path("home/Projetos/velho"),
+            sandbox.path("home/Projetos/outro"))
+        try fails(sandbox, saying: "O original mudou", hooks: .init(willVerify: {
+            rename(now, away)
+            rename(other, now)
+        }), comparingOriginal: false)
+    }
+
+    @Test func aWindowMovedInTheFinderIsNotAChange() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        try sandbox.files.file("home/Projetos/filme/.DS_Store", kilobytes: 6)
+        let path = sandbox.path("home/Projetos/filme")
+        let archiver = sandbox.archiver(hooks: .init(willVerify: {
+            for file in [path + "/.DS_Store", path + "/cenas/.DS_Store"] {
+                try? Data("janela".utf8).write(to: URL(fileURLWithPath: file))
+            }
+        }))
+        _ = try archiver.copy(try archiver.review(sandbox.request()))
+        #expect(sandbox.exists("hd/Arquivo/filme"))
+    }
+
+    @Test func noticesAForkThatDoesNotComeBack() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let copy = sandbox.path("hd/Arquivo/filme.copiando/filme/roteiro.txt")
+        try fails(sandbox, saying: "não é igual", hooks: .init(willVerify: {
+            setxattr(copy, XATTR_RESOURCEFORK_NAME, "torc", 4, 0, 0)
+        }))
+    }
+
+    /// Both get their names, or none does.
+    @Test func aTakenManifestNameLeavesNothingHalfDone() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let taken = sandbox.path("hd/Arquivo/filme.faxina.json")
+        let archiver = sandbox.archiver(hooks: .init(willPublish: {
+            try? Data("meu".utf8).write(to: URL(fileURLWithPath: taken))
+        }))
+        let review = try archiver.review(sandbox.request())
+        #expect(message { _ = try archiver.copy(review) }?.contains("Apareceu") == true)
+        #expect(!sandbox.exists("hd/Arquivo/filme"))
+        #expect(sandbox.exists("hd/Arquivo/filme.copiando/filme/roteiro.txt"))
+        #expect(try Data(contentsOf: URL(fileURLWithPath: taken)) == Data("meu".utf8))
+    }
+
+    /// The first flush is before reading back, the second after giving the names.
+    @Test func saysWhereTheCopyIsWhenTheLastFlushFails() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let calls = Counter()
+        let archiver = sandbox.archiver(hooks: .init(sync: { _ in calls.next() == 2 ? EIO : 0 }), flushing: true)
+        let review = try archiver.review(sandbox.request())
+        #expect { _ = try archiver.copy(review) } throws: { error in
+            guard case ArchiveError.interrupted(let reason, let leftover) = error else { return false }
+            return reason.contains("não confirmou") && leftover == sandbox.path("hd/Arquivo/filme")
+        }
+        #expect(sandbox.exists("hd/Arquivo/filme") && sandbox.exists("hd/Arquivo/filme.faxina.json"))
+        #expect(try sandbox.history() == [.started, .failed])
+    }
+
+    /// Looked at three times: by the review, by the check before copying, and once the
+    /// folder is open.
+    @Test func noticesTheDiskBeingSwappedAtTheLastMoment() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let (calls, disk) = (Counter(), sandbox.disk)
+        let archiver = Archiver(config: sandbox.files.config(), history: sandbox.files.history, home: sandbox.files.home) { _ in
+            var disk = disk
+            if calls.next() == 3 { disk.uuid = "2" }
+            return disk
+        }
+        let review = try archiver.review(sandbox.request())
+        #expect(message { _ = try archiver.copy(review) }?.contains("disco não é mais") == true)
+        #expect(try sandbox.tree("hd/Arquivo").isEmpty)
+    }
+
+    @Test func keepsTheDatesOfBothSides() throws {
+        let sandbox = try ArchiveSandbox()
+        defer { sandbox.remove() }
+        try sandbox.project()
+        let original = sandbox.path("home/Projetos/filme/roteiro.txt")
+        let opened = timespec(tv_sec: 1_500_000_000, tv_nsec: 0)
+        let folder = sandbox.path("home/Projetos/filme")
+        for path in [original, folder] {
+            var info = stat()
+            #expect(lstat(path, &info) == 0)
+            #expect(utimensat(AT_FDCWD, path, [opened, info.st_mtimespec], 0) == 0)
+        }
+        // Created later than it was changed, as every downloaded file.
+        try FileManager.default.setAttributes(
+            [.creationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: original)
+        let archiver = sandbox.archiver()
+        _ = try archiver.copy(try archiver.review(sandbox.request()))
+        var (one, other, top) = (stat(), stat(), stat())
+        #expect(lstat(original, &one) == 0 && lstat(folder, &top) == 0)
+        #expect(lstat(sandbox.path("hd/Arquivo/filme/roteiro.txt"), &other) == 0)
+        #expect(one.st_birthtimespec.tv_sec == 1_700_000_000 && other.st_birthtimespec.tv_sec == 1_700_000_000)
+        #expect(one.st_mtimespec.tv_sec == other.st_mtimespec.tv_sec)
+        #expect(one.st_atimespec.tv_sec == opened.tv_sec && top.st_atimespec.tv_sec == opened.tv_sec)
+    }
+
     @Test func aDiskWithoutLinksSaysSo() throws {
         let sandbox = try ArchiveSandbox()
         defer { sandbox.remove() }
@@ -543,8 +746,8 @@ struct ArchiveDiskTests {
     static let disks = (ProcessInfo.processInfo.environment["FAXINA_TEST_DISKS"] ?? "").split(separator: ":").map(String.init)
 
     /// The real answer, but for the images being real disks.
-    private static func volume(_ path: String) -> ArchiveVolume? {
-        var volume = ArchiveVolume.read(path)
+    private static func volume(_ folder: Int32) -> ArchiveVolume? {
+        var volume = ArchiveVolume.read(folder)
         if volume?.isDiskImage == true { (volume!.isDiskImage, volume!.isExternal) = (false, true) }
         // They are small.
         volume?.free += 1_000_000_000
@@ -608,4 +811,10 @@ struct ArchiveDiskTests {
         #expect(!FileManager.default.fileExists(atPath: review.destination))
         #expect(sandbox.exists("home/Projetos/grande.mov"))
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }

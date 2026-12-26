@@ -24,10 +24,12 @@ struct ArchiveSource {
     let path: String
     let identity: FileIdentity
     let isFolder: Bool
+    /// The disk notes every change of a file on a date nobody can put back.
+    let notesChanges: Bool
 
-    /// Longest path inside the item: what is opened by path must fit in `PATH_MAX`
-    /// on the way there and on the way back.
-    static let longestPath = 800
+    /// Longest path from the folder that receives the copy: what is opened by path must
+    /// fit in `PATH_MAX`.
+    static let longestPath = 1000
 
     init(path: String) throws {
         self.path = path
@@ -35,6 +37,10 @@ struct ArchiveSource {
         guard case .success(let info) = SafetyFS.lstat(path) else { throw RemoverError.changed(path) }
         guard !info.isSymbolicLink else { throw RemoverError.symbolicLink(path) }
         isFolder = info.isDirectory
+        var system = statfs()
+        guard statfs(path, &system) == 0 else { throw RemoverError.changed(path) }
+        let format = withUnsafeBytes(of: &system.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        notesChanges = ["apfs", "hfs"].contains(format)
     }
 
     /// The item first, then everything inside, in the same order every time.

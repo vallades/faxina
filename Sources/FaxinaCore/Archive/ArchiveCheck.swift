@@ -72,7 +72,7 @@ struct ArchiveCheck {
     let config: Config
     let home: URL
     let inUse: InUseGuard
-    let volume: @Sendable (String) -> ArchiveVolume?
+    let volume: @Sendable (Int32) -> ArchiveVolume?
     /// The app that is running, which would be archiving itself.
     var ownPath = Bundle.main.bundlePath
 
@@ -124,7 +124,16 @@ struct ArchiveCheck {
             return "Só dá para arquivar o que está na sua pasta pessoal ou num disco externo."
         }
         let inside = source.dropFirst(base)
-        guard let last = inside.last, !home.starts(with: folded) else {
+        if source.first == "Volumes", folded.count > 4, folded[2] == "users" {
+            // The home folder of a disk with a system of its own.
+            let their = folded[4]
+            if their == "library" || (folded.count == 5 && Self.wholeFolders.contains(their)) {
+                return "É uma pasta do sistema ou de apps."
+            }
+        }
+        guard let last = inside.last, !home.starts(with: folded),
+            !(source.first == "Volumes" && folded.count == 4 && folded[2] == "users")
+        else {
             return "Isso é uma pasta pessoal ou um disco inteiro. Escolha algo dentro."
         }
         if exclusions.isProtected(downTo: source) {
@@ -150,7 +159,7 @@ struct ArchiveCheck {
                 return "Fica dentro de \(Self.shown(name)), que só funciona inteiro."
             }
             if kind == "app" { return "É um app. Para tirar um app do Mac, use Desinstalar." }
-            if Self.appLibraries.contains(kind) { return "É a biblioteca de um app, que deve ser movida pelo próprio app." }
+            if Self.isLibrary(name) { return "É a biblioteca de um app, que deve ser movida pelo próprio app." }
         }
         guard FileExclusions.isLocal(SafetyFS.join(source)) == true else { return "Está num disco de rede." }
         let own = SafetyFS.folded(SafetyFS.canonical(SafetyFS.split(ownPath)))
@@ -195,7 +204,7 @@ struct ArchiveCheck {
         let opened = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard opened >= 0 else { throw refuse("Não foi possível abrir a pasta do HD: \(SystemMessage.describe(errno: errno)).") }
         defer { close(opened) }
-        guard let volume = volume(path) else { throw refuse("Não foi possível identificar o disco escolhido.") }
+        guard let volume = volume(opened) else { throw refuse("Não foi possível identificar o disco escolhido.") }
         guard volume.isLocal else { throw refuse("É um disco de rede. Escolha um HD ligado ao Mac.") }
         guard !volume.isDiskImage else { throw refuse("É uma imagem de disco, que é um arquivo guardado em outro disco.") }
         guard volume.isExternal else { throw refuse("É o disco do Mac. Escolha um HD externo.") }
@@ -210,18 +219,41 @@ struct ArchiveCheck {
         }
         if exclusions.isProtected(downTo: folder) { throw refuse("A pasta do HD está protegida nos Ajustes.") }
         let mount = SafetyFS.split(volume.path)
-        if folder.starts(with: mount), folder.dropFirst(mount.count).contains(where: { $0.hasPrefix(".") }) {
-            throw refuse("A pasta do HD está oculta.")
+        for name in folder.dropFirst(folder.starts(with: mount) ? mount.count : 0) {
+            if name.hasPrefix(".") { throw refuse("A pasta do HD está oculta.") }
+            let kind = SafetyFS.folded([(name as NSString).pathExtension])[0]
+            if FileExclusions.packageExtensions.contains(kind) || Self.isLibrary(name) {
+                throw refuse("\(Self.shown(name)) é de um app. Escolha uma pasta comum do HD.")
+            }
         }
-        var info = stat()
-        for taken in [request.name, request.name + ArchiveManifest.suffix]
-        where fstatat(opened, taken, &info, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT {
-            throw ArchiveError.nameTaken(taken)
+        do {
+            try Self.checkFree([request.name, request.name + ArchiveManifest.suffix], in: opened, volume)
+        } catch let problem as ArchiveCopier.Problem {
+            throw refuse(problem.message)
         }
-        guard fstatat(opened, request.name + Self.workSuffix, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
+        do {
+            try Self.checkFree([request.name + Self.workSuffix], in: opened, volume)
+        } catch let problem as ArchiveCopier.Problem {
+            throw refuse(problem.message)
+        } catch {
             throw ArchiveError.leftover(request.folder + "/" + request.name + Self.workSuffix)
         }
         return volume
+    }
+
+    /// Where there are `._` files, they follow the item they belong to, over whatever has
+    /// their name.
+    static func checkFree(_ names: [String], in folder: Int32, _ volume: ArchiveVolume) throws {
+        var info = stat()
+        for name in names + (volume.isNative ? [] : names.map { "._" + $0 }) {
+            if fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { throw ArchiveError.nameTaken(name) }
+            guard errno == ENOENT else { throw ArchiveCopier.disk(errno, name) }
+        }
+    }
+
+    private static func isLibrary(_ name: String) -> Bool {
+        let name = SafetyFS.folded([name])[0]
+        return appLibraries.contains((name as NSString).pathExtension) || name == "backups.backupdb"
     }
 
     // MARK: - Content
@@ -241,13 +273,17 @@ struct ArchiveCheck {
             let id = SafetyFS.ID(
                 device: UInt64(truncatingIfNeeded: entry.info.st_dev), inode: UInt64(entry.info.st_ino))
             guard !exclusions.isProtected(id: id) else { throw refuse("é uma pasta protegida nos Ajustes.") }
-            guard entry.relative.utf8.count <= ArchiveSource.longestPath else {
+            guard (request.name + "/" + entry.relative).utf8.count <= ArchiveSource.longestPath else {
                 throw refuse("tem um caminho longo demais.")
             }
             // The entry and what the disk rounds up.
             needed += block
             switch entry.kind {
-            case .folder: review.folders += 1
+            case .folder:
+                if Self.isLibrary((entry.relative as NSString).lastPathComponent) {
+                    throw refuse("é a biblioteca de um app, que deve ser movida pelo próprio app.")
+                }
+                review.folders += 1
             case .link:
                 review.links += 1
                 guard let target = ArchiveFile.target(entry.name, in: entry.directory) else {
@@ -267,7 +303,10 @@ struct ArchiveCheck {
                 guard faccessat(entry.directory, entry.name, R_OK, AT_EACCESS | AT_SYMLINK_NOFOLLOW) == 0 else {
                     throw refuse("não pode ser lido: \(SystemMessage.describe(errno: errno)).")
                 }
-                if !volume.isNative, try hasFork(entry) {
+                if !volume.isNative, entry.info.st_size == ArchiveFile.linkFileSize, looksLikeLink(entry) {
+                    throw refuse("tem o mesmo conteúdo que um disco \(volume.formatName) usa para guardar links, e viraria um.")
+                }
+                if !volume.isNative, hasFork(entry) {
                     review.lossCount += 1
                     if review.losses.count < Self.listed { review.losses.append(shown) }
                 }
@@ -276,7 +315,7 @@ struct ArchiveCheck {
         }
 
         do {
-            try Remover.withoutDownloads { try item.walk(visit: inspect) }
+            try Remover.withoutDownloads { try ArchiveFile.leavingAccessDates { try item.walk(visit: inspect) } }
         } catch let error as RemoverError {
             throw ArchiveError.refused(Self.describe(error, request.source))
         }
@@ -289,7 +328,15 @@ struct ArchiveCheck {
     }
 
     /// Not being able to tell counts as having it.
-    private func hasFork(_ entry: ArchiveSource.Entry) throws -> Bool {
+    private func looksLikeLink(_ entry: ArchiveSource.Entry) -> Bool {
+        let file = openat(entry.directory, entry.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return true }
+        defer { close(file) }
+        return ArchiveFile.looksLikeLink(file)
+    }
+
+    /// The same.
+    private func hasFork(_ entry: ArchiveSource.Entry) -> Bool {
         let file = openat(entry.directory, entry.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard file >= 0 else { return true }
         defer { close(file) }

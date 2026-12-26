@@ -42,6 +42,26 @@ struct ArchiveCopier {
         var items: [ArchiveManifest.Item] = []
         /// Files and folders that arrived without some tag, icon or comment.
         var withoutAttributes = 0
+        /// How each file was when it was read.
+        var stamps: [String: Stamp] = [:]
+
+        /// Something of the content did not go, whatever was expected before copying.
+        var isIncomplete: Bool { items.contains { $0.isMissing == true || $0.isForkMissing == true } }
+    }
+
+    /// Changes whenever a file does, or when another takes its place.
+    struct Stamp: Sendable, Equatable {
+        var device: Int32
+        var inode: UInt64
+        var changedSeconds: Int
+        var changedNanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            changedSeconds = info.st_ctimespec.tv_sec
+            changedNanoseconds = info.st_ctimespec.tv_nsec
+        }
     }
 
     func copy() throws -> Copied {
@@ -50,13 +70,19 @@ struct ArchiveCopier {
         let parents = Parents(work)
         /// By the folder that holds them.
         var companions: [String: [ArchiveSource.Entry]] = [:]
+        /// The `._` files already there, as a disk that ignores case tells them apart.
+        var dotted: Set<[String]> = []
 
         func copy(_ entry: ArchiveSource.Entry, _ path: String, in parent: Int32, replacing: Bool = false) throws {
+            if (path as NSString).lastPathComponent.hasPrefix("._"),
+                !dotted.insert(SafetyFS.folded(SafetyFS.split(path))).inserted
+            { throw Self.disk(EEXIST, path) }
             let item = try copyFile(entry, in: parent, path, replacing: replacing, &copied.withoutAttributes) {
                 done += $0
                 progress(ArchiveProgress(phase: .copying, done: done, total: total * 2, item: path))
             }
             copied.items.append(item)
+            copied.stamps[path] = Stamp(entry.info)
             hooks.didCopy(entry.relative)
         }
 
@@ -144,6 +170,9 @@ struct ArchiveCopier {
             guard Self.isSame(now, entry.info) else { throw Self.changed(path) }
         }
         try check()
+        if !volume.isNative, entry.info.st_size == ArchiveFile.linkFileSize, ArchiveFile.looksLikeLink(original) {
+            throw Self.changed(path)
+        }
 
         // Never over something that is there, but for what macOS wrote by itself.
         let copy = openat(
@@ -205,17 +234,17 @@ struct ArchiveCopier {
             switch item.kind {
             case .folder:
                 let opened = openat(folder, item.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-                guard opened >= 0 else { throw different(item.path) }
+                guard opened >= 0 else { throw missing(errno, item.path) }
                 close(opened)
             case .link:
                 let last = (item.path as NSString).lastPathComponent
-                guard let parent = try? parents.folder(of: item.path),
-                    let target = ArchiveFile.target(Array(last.utf8CString), in: parent),
+                let parent = try parents.folder(of: item.path)
+                guard let target = ArchiveFile.target(Array(last.utf8CString), in: parent),
                     ArchiveFile.digest(ofTarget: target) == item.sha256
                 else { throw different(item.path) }
             case .file:
                 let copy = openat(folder, item.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
-                guard copy >= 0 else { throw different(item.path) }
+                guard copy >= 0 else { throw missing(errno, item.path) }
                 defer { close(copy) }
                 var info = stat()
                 guard fstat(copy, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == item.size else {
@@ -237,14 +266,24 @@ struct ArchiveCopier {
 
     // MARK: - The original, again
 
-    /// Throws unless the original still is what was copied. A file touched after `since`
-    /// is read again: opening one is enough for macOS to note the date on it.
-    static func compare(_ source: ArchiveSource, with items: [ArchiveManifest.Item], since: Date) throws {
+    /// Written by the Finder whenever someone looks at a folder. It holds how the window
+    /// looked, and it is no reason to throw away hours of copying.
+    private static let finderFile = ".DS_Store"
+
+    /// Throws unless the original still is what was copied. A file is read again unless it
+    /// is the very one that was read, from before `since`, on a disk that can tell.
+    static func compare(
+        _ source: ArchiveSource, with items: [ArchiveManifest.Item], stamps: [String: Stamp], since: Date
+    ) throws {
+        func isWindow(_ path: String, _ kind: ArchiveManifest.Kind?) -> Bool {
+            kind == .file && path.hasSuffix("/" + finderFile)
+        }
         guard let name = items.first?.path else { throw changed("") }
         let known = Dictionary(items.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = 0
         try source.walk(visit: { entry in
             let path = entry.relative.isEmpty ? name : name + "/" + entry.relative
+            if isWindow(path, entry.kind) { return }
             guard let item = known[path], item.kind == entry.kind else { throw changed(path) }
             seen += 1
             switch item.kind {
@@ -255,7 +294,8 @@ struct ArchiveCopier {
                 else { throw changed(path) }
             case .file:
                 guard entry.info.st_size == item.size else { throw changed(path) }
-                if ArchiveManifest.text(entry.info.st_mtimespec) == item.modified,
+                if source.notesChanges, stamps[path] == Stamp(entry.info),
+                    ArchiveManifest.text(entry.info.st_mtimespec) == item.modified,
                     OpenFolder.date(entry.info.st_ctimespec) < since
                 { return }
                 let file = openat(entry.directory, entry.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -270,7 +310,7 @@ struct ArchiveCopier {
                 }
             }
         })
-        guard seen == items.count else { throw changed(name) }
+        guard seen == items.count(where: { !isWindow($0.path, $0.kind) }) else { throw changed(name) }
     }
 
     // MARK: - Messages
@@ -285,13 +325,18 @@ struct ArchiveCopier {
         Problem(message: "O que foi lido de volta do HD não é igual ao original: \(ArchiveCheck.shown(path)).")
     }
 
+    /// It could not be opened on the disk: gone from there, or the disk is gone.
+    static func missing(_ code: Int32, _ path: String) -> Problem {
+        code == ENOENT || code == ELOOP ? different(path) : disk(code, path)
+    }
+
     static func original(_ code: Int32, _ path: String) -> Problem {
         Problem(message: "Não foi possível ler \(ArchiveCheck.shown(path)): \(SystemMessage.describe(errno: code)).")
     }
 
     static func disk(_ code: Int32, _ path: String) -> Problem {
         switch code {
-        case ENXIO, ENODEV, ENOENT, EBADF, ESTALE:
+        case ENXIO, ENODEV, ENOENT, ENOTDIR, EBADF, ESTALE:
             Problem(message: "O HD foi desconectado, ou a cópia foi mexida por fora: \(ArchiveCheck.shown(path)).")
         case EEXIST:
             Problem(message: "Para o HD, dois itens da mesma pasta têm o mesmo nome: \(ArchiveCheck.shown(path)).")
@@ -316,7 +361,7 @@ private final class Parents {
         guard !parent.isEmpty else { return base }
         if let last, last.path == parent { return last.descriptor }
         let opened = openat(base, parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-        guard opened >= 0 else { throw ArchiveCopier.disk(errno, path) }
+        guard opened >= 0 else { throw ArchiveCopier.missing(errno, path) }
         if let last { close(last.descriptor) }
         last = (parent, opened)
         return opened
