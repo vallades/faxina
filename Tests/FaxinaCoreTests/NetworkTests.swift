@@ -67,6 +67,20 @@ import Testing
         #expect(Date().timeIntervalSince(start) < 50)
     }
 
+    /// It is asked to end first, and has time to put away what it has in hand.
+    @Test func whoClosedItsOutputsIsAlsoAskedToEnd() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = "trap 'echo x > asked; exit 0' TERM; exec >&- 2>&-; while :; do sleep 0.1; done"
+        #expect(throws: ProcessRunner.Failure.self) {
+            try ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script],
+                environment: ["PATH": "/bin:/usr/bin"], directory: folder, timeout: 2, grace: 60)
+        }
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("asked").path))
+    }
+
     @Test func aProcessWithoutAFileGoesByItsShortName() {
         #expect(ProcessSampler.owner(of: 1, path: "mDNSResponder", openApps: [:]).name == "mDNSResponder")
         #expect(

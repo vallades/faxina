@@ -58,7 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.menuBar.onChange = { [state] isOn in
             guard !isOn else { return }
             NSApp.setActivationPolicy(.regular)
-            if !Self.hasWindow(), !state.isActing { NSApp.terminate(nil) }
+            // The windows of a hidden app do not count as visible, and are still there.
+            if !NSApp.isHidden, !Self.hasWindow(), !state.isActing { NSApp.terminate(nil) }
         }
         let center = NotificationCenter.default
         center.addObserver(

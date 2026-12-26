@@ -60,6 +60,16 @@ enum ProcessRunner {
         let pid = process.processIdentifier
         let everyone = getpgid(pid) == pid ? -pid : pid
 
+        func end() {
+            if grace > 0 {
+                kill(everyone, SIGTERM)
+                let limit = Date().addingTimeInterval(grace)
+                while process.isRunning, Date() < limit { usleep(50_000) }
+            }
+            if process.isRunning || everyone < 0 { kill(everyone, SIGKILL) }
+            process.waitUntilExit()
+        }
+
         // Both pipes are drained together so that neither can fill up and stall
         // the program.
         var descriptors = [output, errors].map {
@@ -71,13 +81,7 @@ enum ProcessRunner {
         while descriptors.contains(where: { $0.fd >= 0 }) {
             let remaining = deadline.timeIntervalSinceNow
             if remaining <= 0 {
-                if grace > 0 {
-                    kill(everyone, SIGTERM)
-                    let limit = Date().addingTimeInterval(grace)
-                    while process.isRunning, Date() < limit { usleep(50_000) }
-                }
-                if process.isRunning || everyone < 0 { kill(everyone, SIGKILL) }
-                process.waitUntilExit()
+                end()
                 throw Failure.timedOut
             }
             // Looked at before: whatever it wrote is already there to be read.
@@ -104,8 +108,7 @@ enum ProcessRunner {
         endInput()
         while process.isRunning {
             if deadline.timeIntervalSinceNow <= 0 {
-                kill(everyone, SIGKILL)
-                process.waitUntilExit()
+                end()
                 throw Failure.timedOut
             }
             usleep(1000)
