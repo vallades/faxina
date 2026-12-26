@@ -38,6 +38,7 @@ public struct RootView: View {
         case .largeFiles: LargeFilesView(state: state)
         case .duplicates: DuplicatesView(state: state)
         case .diskMap: DiskMapView(state: state)
+        case .live: LiveView(state: state)
         case .history: HistoryView(model: state.history)
         case .settings: SettingsView(state: state)
         }

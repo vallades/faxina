@@ -85,7 +85,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 
 - [ ] Coletor de memória, CPU, disco, energia, rede e bateria
 - [ ] Painel na barra de menus com quatro abas
-- [ ] Encerrar um app pesado, com confirmação
+- [x] Encerrar um app pesado, com confirmação
 - [ ] Histórico de bateria e disco guardado só no próprio Mac
 
 **Telas:** barra de menus, ao vivo, bateria, rede.
