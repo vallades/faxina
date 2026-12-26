@@ -593,6 +593,30 @@ extension FileSandbox {
         #expect(try box.everything() == before && calls.value.isEmpty)
     }
 
+    /// Nothing stops for an app or an agent that is not the one on screen.
+    @Test func nothingStopsForWhatChanged() throws {
+        for changesApp in [true, false] {
+            let box = try FileSandbox()
+            defer { box.remove() }
+            try box.fill()
+            let calls = Box(0)
+            let uninstaller = box.uninstaller(agents: .fake(stop: { _, _ in calls.value += 1; return true }))
+            let review = try uninstaller.review([box.choice(try box.item())])
+            if changesApp {
+                try FileManager.default.moveItem(atPath: box.path(studioApp), toPath: box.path("old"))
+                try box.app(studioApp, id: studio)
+            } else {
+                // Same label, still inside the app.
+                try box.agent(
+                    library + "LaunchAgents/\(studio).helper.plist", label: studio + ".helper",
+                    program: box.path(studioApp + "/Contents/MacOS/other"))
+            }
+            let before = try box.everything()
+            #expect(uninstaller.apply(review).rows.allSatisfy(isRefused) && calls.value == 0, "\(changesApp)")
+            #expect(try box.everything() == before)
+        }
+    }
+
     /// What it writes until it ends does not keep its folders here.
     @Test func whatAnAgentWritesWhenItStopsGoesToo() throws {
         let box = try FileSandbox()
