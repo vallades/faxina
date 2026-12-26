@@ -83,8 +83,10 @@ Servidor para assistentes que falam o Model Context Protocol, como o Claude Code
 Vem desligado. `--enable` explica o que passa a sair do seu Mac e pede confirmação; `--disable` vale na hora, também para quem já está conectado. Depois de ligar, diga ao assistente onde está o programa. No Claude Code:
 
 ```sh
-claude mcp add faxina -- /caminho/para/faxina mcp
+claude mcp add --scope user faxina -- /caminho/para/faxina mcp
 ```
+
+O app traz o programa em `Faxina.app/Contents/Helpers/faxina`, e Ajustes, Assistentes, mostra o comando pronto. O plano montado aparece no app, em Projetos parados.
 
 Se o assistente também usa o seu Terminal, não aprove nele o comando `faxina apply`: ele poderia confirmar sozinho. O que cada ferramenta faz e o que é enviado está na [arquitetura](arquitetura.md#assistentes).
 

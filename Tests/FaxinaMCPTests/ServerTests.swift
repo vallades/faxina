@@ -201,7 +201,7 @@ private struct Conversation {
             config: {
                 if asked.add() == 1 { gate.wait() }
                 return box.settings.config
-            }, plans: box.plans, assistants: box.assistants, space: { nil }, home: box.home)
+            }, plans: box.plans, assistants: box.assistants, suggestions: box.suggestions, space: { nil }, home: box.home)
         return (tools, gate, { asked.value })
     }
 
@@ -246,7 +246,7 @@ private struct Conversation {
                 gates[turn - 1].wait()
                 if turn == 1 { _ = hasEnded.add() }
                 throw CancellationError()
-            }, plans: box.plans, assistants: box.assistants, space: { nil }, home: box.home)
+            }, plans: box.plans, assistants: box.assistants, suggestions: box.suggestions, space: { nil }, home: box.home)
         let talk = Conversation(box, tools: tools)
         for turn in 1...2 {
             talk.ask(1, "tools/call", ["name": "ver_plano", "arguments": ["plano": "x"]])

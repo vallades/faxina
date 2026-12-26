@@ -364,9 +364,13 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 | `ver_plano` | itens de um plano, em páginas | só pelo identificador, nunca um caminho |
 | `montar_plano` | um plano novo com parte dos itens de outro | só tira itens |
 
-- **Desligado até a pessoa ligar**, com `faxina mcp --enable`, que explica o que sai do Mac e pede confirmação num terminal. A escolha fica em `~/.faxina/assistants.json` e é lida no começo de cada pedido e de novo antes de salvar e de responder. Se houver outra coisa no lugar do arquivo, conta como desligado.
+- **Desligado até a pessoa ligar**, em Ajustes, Assistentes, ao lado da lista do que sai do Mac, ou com `faxina mcp --enable`, que explica o mesmo e pede confirmação num terminal. A escolha fica em `~/.faxina/assistants.json` e é lida no começo de cada pedido e de novo antes de salvar e de responder. Se houver outra coisa no lugar do arquivo, conta como desligado.
 - **Um plano só restringe.** O `apply` refaz a varredura e pede confirmação, como em qualquer plano. O que o assistente montou leva `origin: "assistant"` e a data da varredura original, para que uma pasta mudada depois dela seja recusada.
 - **A configuração de agora vale para um plano de antes.** O que passou a ser protegido, saiu das raízes, não existe mais ou não bate com o próprio identificador não é mostrado nem entra em outro plano.
+
+**No app.** Projetos parados avisa que há um plano esperando, só com a quantidade e o tamanho: nenhum texto do assistente aparece. O servidor grava em `~/.faxina/suggestion.json` só o identificador do último plano. **Rever** faz uma varredura nova e marca o que está no plano e foi encontrado agora, a mesma pasta e pela mesma regra; o resto da lista vem desmarcado, e o que não vale mais é contado. Daí em diante é a limpeza de sempre. Com o acesso desligado, o aviso some.
+
+O `Faxina.app` traz a linha de comando em `Contents/Helpers/faxina`, para o assistente abrir. Não fica em `MacOS` porque a maioria dos discos não distingue `faxina` de `Faxina`.
 
 **O que o assistente recebe.** Ele pode rodar na internet, então isto é o que sai do Mac: o caminho de cada pasta, com `~` no lugar da pasta pessoal, o tipo, o tamanho, há quantos dias está parada, como recriar e se seria apagada ou iria para a Lixeira; quantas pastas ficaram de fora e quantas não foram lidas, sem dizer quais; o tamanho e o espaço livre do disco. `Answer` monta a resposta campo a campo: os motivos e os erros do motor citam caminhos completos e nunca são repassados. Os nomes das pastas vão como são: se você pôs o seu nome numa delas, como `site-ana`, ele aparece.
 

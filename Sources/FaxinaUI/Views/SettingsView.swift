@@ -6,6 +6,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case alerts = "Alertas"
     case schedule = "Agenda"
     case folders = "Pastas"
+    case assistants = "Assistentes"
     var id: Self { self }
 }
 
@@ -35,6 +36,7 @@ struct SettingsView: View {
         case .alerts: "O que merece um alerta, e quando avisar."
         case .schedule: "Verificar de tempos em tempos, sem apagar nada."
         case .folders: "Onde procurar, o que proteger e quando um projeto está parado."
+        case .assistants: "Deixar um assistente, como o Claude, montar planos. Só você limpa."
         }
     }
 
@@ -52,6 +54,7 @@ struct SettingsView: View {
                         NoticeSettingsView(model: state.notices)
                     case .schedule: ScheduleSettings(state: state)
                     case .folders: folders
+                    case .assistants: AssistantSettings(model: state.assistants)
                     }
                 }
                 .padding(.bottom, 32)

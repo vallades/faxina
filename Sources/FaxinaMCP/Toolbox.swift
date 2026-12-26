@@ -24,6 +24,7 @@ public struct Toolbox: Sendable {
     private let config: @Sendable () throws -> Config
     private let plans: PlanStore
     private let assistants: AssistantStore
+    private let suggestions: SuggestionStore
     private let space: @Sendable () -> DiskSpace?
     private let home: URL
     private let limits = Limits()
@@ -33,16 +34,17 @@ public struct Toolbox: Sendable {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return Toolbox(
             config: { try ConfigStore.loadForApply() }, plans: PlanStore(), assistants: AssistantStore(),
-            space: { DiskSpace.read(at: home) }, home: home)
+            suggestions: SuggestionStore(), space: { DiskSpace.read(at: home) }, home: home)
     }
 
     init(
         config: @escaping @Sendable () throws -> Config, plans: PlanStore, assistants: AssistantStore,
-        space: @escaping @Sendable () -> DiskSpace?, home: URL
+        suggestions: SuggestionStore, space: @escaping @Sendable () -> DiskSpace?, home: URL
     ) {
         self.config = config
         self.plans = plans
         self.assistants = assistants
+        self.suggestions = suggestions
         self.space = space
         self.home = home
     }
@@ -158,7 +160,8 @@ public struct Toolbox: Sendable {
         try Task.checkCancellation()
         guard (try? assistants.isEnabled()) == true else {
             throw ToolboxError(
-                "A Faxina está fechada para assistentes. Quem abre é a pessoa, rodando no Terminal: faxina mcp --enable")
+                "A Faxina está fechada para assistentes. Quem abre é a pessoa, nos Ajustes da Faxina, em Assistentes, ou no "
+                    + "Terminal: faxina mcp --enable")
         }
     }
 
@@ -209,7 +212,10 @@ public struct Toolbox: Sendable {
         let plan = Plan(
             id: DependencyScanner.planID(at: Date()), createdAt: source.createdAt, roots: source.roots,
             candidates: chosen, skipped: [], origin: Plan.assistantOrigin)
-        return try describe(save(plan), settings, from: 0)
+        let saved = try save(plan)
+        // Without this the plan is still good in the Terminal: not a reason to fail.
+        try? suggestions.offer(saved.id)
+        return try describe(saved, settings, from: 0)
     }
 
     // MARK: - Pieces
@@ -290,7 +296,8 @@ public struct Toolbox: Sendable {
         let items = try tellable(plan, config)
         // Any number may come from outside.
         let from = min(from, items.count)
-        let total = items.reduce(Int64(0)) { $0.addingReportingOverflow(max($1.realSize, 0)).partialValue }
+        let total = items.map(\.realSize).cappedSum
+        let isWaiting = (try? suggestions.current()) == plan.id
         var result: [String: JSON] = [
             "plano": .string(plan.id),
             "procurado_em": .string(DisplayText.dateTime(plan.createdAt)),
@@ -299,7 +306,10 @@ public struct Toolbox: Sendable {
             "total": .string("até " + DisplayText.size(total)),
             "itens": .array(items.dropFirst(from).prefix(Self.pageSize).compactMap(answer.item)),
             "para_aplicar": .string(
-                "Só a pessoa aplica, no Terminal: faxina apply \(plan.id). A Faxina confere tudo de novo e pede confirmação."),
+                plan.origin == nil
+                    ? "Este plano é tudo o que foi encontrado. Use montar_plano com os itens que interessam: ele aparece na Faxina."
+                    : "Só a pessoa aplica: \(isWaiting ? "na Faxina, em Projetos parados, ou " : "")no Terminal: "
+                        + "faxina apply \(plan.id). A Faxina confere tudo de novo e pede confirmação."),
         ]
         if plan.origin == nil {
             result["pastas_que_ficaram_de_fora"] = .int(plan.skipped.count)

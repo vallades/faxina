@@ -129,7 +129,7 @@ Pode andar em paralelo com as etapas 3 e 4.
 ## 9. Assistentes (opcional)
 
 - [x] Servidor MCP que só lê e monta planos; aplicar continua sendo uma ação da pessoa
-- [ ] No app: rever o plano que um assistente montou e ligar o acesso em Ajustes
+- [x] No app: rever o plano que um assistente montou e ligar o acesso em Ajustes
 
 ## Fora do escopo
 

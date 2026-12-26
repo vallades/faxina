@@ -51,6 +51,7 @@ struct Sandbox: Sendable {
 
     var assistants: AssistantStore { AssistantStore(fileURL: url(".faxina/assistants.json")) }
     var plans: PlanStore { PlanStore(directory: url(".faxina/plans")) }
+    var suggestions: SuggestionStore { SuggestionStore(fileURL: url(".faxina/suggestion.json")) }
     var savedPlans: [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: url(".faxina/plans").path)) ?? []).sorted()
     }
@@ -58,7 +59,7 @@ struct Sandbox: Sendable {
     var tools: Toolbox {
         Toolbox(
             config: { [settings] in settings.config }, plans: plans, assistants: assistants,
-            space: { DiskSpace(total: 100_000_000_000, free: 40_000_000_000) }, home: home)
+            suggestions: suggestions, space: { DiskSpace(total: 100_000_000_000, free: 40_000_000_000) }, home: home)
     }
 
     func file(_ relative: String, _ text: String = "x") throws {

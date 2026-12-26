@@ -26,6 +26,7 @@ public final class AppState {
     public let schedule: ScheduleModel
     public let loginItem: LoginItemModel
     public let settings: SettingsModel
+    public let assistants: AssistantsModel
     public let history: HistoryModel
     let rounds = Rounds()
     /// Something is being removed: not the time to quit or to change protections.
@@ -68,6 +69,7 @@ public final class AppState {
         schedule = ScheduleModel(environment: environment, smart: smart)
         loginItem = LoginItemModel(environment: environment)
         settings = SettingsModel(environment: environment)
+        assistants = AssistantsModel(environment: environment)
         history = HistoryModel(environment: environment)
         // Results from before a change of folders or protections are stale.
         settings.onChange = { [weak self] in

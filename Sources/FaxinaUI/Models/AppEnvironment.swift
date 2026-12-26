@@ -30,6 +30,13 @@ public struct AppEnvironment: Sendable {
     /// Where each external disk is, by its identifier.
     public var archiveDisks: @Sendable () -> [String: [String]] = { ArchiveVolume.connected() }
     public var archives: ArchiveStore
+    public var assistants: AssistantStore
+    public var suggestions: SuggestionStore
+    /// The command line inside this app, for the assistants to open.
+    public var commandLine: @Sendable () -> URL? = {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/faxina")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }
     /// The only use of the network.
     public var updates = UpdateFetcher.live
     /// Whether an agent was turned off in the system settings.
@@ -115,6 +122,8 @@ public struct AppEnvironment: Sendable {
         // These follow the home folder, so that a test never writes in the real one.
         monitorHistory = MonitorHistory(fileURL: home.appendingPathComponent(".faxina/monitor.jsonl"))
         archives = ArchiveStore(fileURL: home.appendingPathComponent(".faxina/archives.json"))
+        assistants = AssistantStore(fileURL: home.appendingPathComponent(".faxina/assistants.json"))
+        suggestions = SuggestionStore(fileURL: home.appendingPathComponent(".faxina/suggestion.json"))
         alertStore = AlertStore(fileURL: home.appendingPathComponent(".faxina/alerts.json"))
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings

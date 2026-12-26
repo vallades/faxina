@@ -6,7 +6,7 @@ public enum AssistantStoreError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unavailable(let path, let detail):
-            "A escolha sobre assistentes não pôde ser lida ou gravada, porque há um problema com \(path): \(detail)"
+            "O que a Faxina guarda sobre assistentes não pôde ser lido ou gravado: há um problema com \(path): \(detail)"
         }
     }
 }
