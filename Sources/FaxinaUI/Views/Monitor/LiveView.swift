@@ -87,6 +87,10 @@ struct LiveView: View {
                 Spacer(minLength: 0)
                 MonitorBar(share: Double(space.used) / Double(max(space.total, 1)), color: Theme.aqua)
                     .accessibilityHidden(true)
+                if let earlier = state.battery.earlierSpace {
+                    Text(MonitorText.change(from: earlier, to: space.free))
+                        .font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+                }
             } else {
                 unknown
             }

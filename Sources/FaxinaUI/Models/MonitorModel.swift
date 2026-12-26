@@ -79,13 +79,14 @@ public final class MonitorModel {
             self.stuck = nil
             errorMessage = nil
         }
-        let found = await Task.detached {
+        // A long search elsewhere must not hold the numbers back.
+        let found = await waiting {
             let processes = source.processes()
             let ticks = source.cpu()
             return (
                 processes, ticks, source.memory(), ProcessSampler.apps(in: processes, since: since, openApps: paths)
             )
-        }.value
+        }
         guard !Task.isCancelled else { return }
         earlier = found.0
         earlierTicks = found.1

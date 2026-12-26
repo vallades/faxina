@@ -63,9 +63,10 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 }
 
-/// JSON Lines, one entry per line, only ever appended to.
+/// What was removed, and when.
 public struct HistoryStore: Sendable {
     public let fileURL: URL
+    private var file: HistoryFile<HistoryEntry> { HistoryFile(fileURL: fileURL) }
 
     /// Defaults to `~/.faxina/history.jsonl`.
     public init(fileURL: URL? = nil) {
@@ -73,9 +74,25 @@ public struct HistoryStore: Sendable {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".faxina/history.jsonl")
     }
 
-    /// Returns only once the entry is on disk. The applier does not act if this
-    /// throws, so every doubt is an error.
-    public func append(_ entry: HistoryEntry) throws {
+    /// The applier does not act if this throws.
+    public func append(_ entry: HistoryEntry) throws { try file.append(entry) }
+
+    /// Oldest first, in the order they were appended. Damaged lines are skipped.
+    public func entries() throws -> [HistoryEntry] { try file.entries() }
+
+    /// One entry per operation (the last one written), newest first.
+    public static func latestPerOperation(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        var seen: Set<String> = []
+        return entries.reversed().filter { seen.insert($0.operationID).inserted }
+    }
+}
+
+/// JSON Lines, one entry per line, only ever appended to.
+struct HistoryFile<Entry: Codable>: Sendable {
+    let fileURL: URL
+
+    /// Returns only once the entry is on disk: every doubt is an error.
+    func append(_ entry: Entry) throws {
         let path = fileURL.path
         func failure(_ detail: String) -> HistoryStoreError { .writeFailed(path: path, detail: detail) }
         func systemFailure() -> HistoryStoreError { failure(SystemMessage.describe(errno: errno)) }
@@ -149,19 +166,13 @@ public struct HistoryStore: Sendable {
         if info.st_size == 0, fsync(directory) != 0 { throw systemFailure() }
     }
 
-    /// One entry per operation (the last one written), newest first.
-    public static func latestPerOperation(_ entries: [HistoryEntry]) -> [HistoryEntry] {
-        var seen: Set<String> = []
-        return entries.reversed().filter { seen.insert($0.operationID).inserted }
-    }
-
     /// Oldest first, in the order they were appended. Lines that cannot be read
     /// (cut short or damaged) are skipped.
-    public func entries() throws -> [HistoryEntry] {
+    func entries() throws -> [Entry] {
         let decoder = Self.decoder()
         return try contents()
             .split(separator: Self.newline)
-            .compactMap { try? decoder.decode(HistoryEntry.self, from: Data($0)) }
+            .compactMap { try? decoder.decode(Entry.self, from: Data($0)) }
     }
 
     /// Empty when the file does not exist.
@@ -191,7 +202,7 @@ public struct HistoryStore: Sendable {
         }
     }
 
-    private static let newline = UInt8(ascii: "\n")
+    private static var newline: UInt8 { UInt8(ascii: "\n") }
 
     private static func isSymbolicLink(_ path: String) -> Bool {
         var info = stat()

@@ -76,7 +76,7 @@ extension Screen {
         case .largeFiles, .downloads: .amber
         case .duplicates: .pink
         case .diskMap: .blue
-        case .junk: .green
+        case .junk, .battery: .green
         case .live: .teal
         case .home, .smartScan, .projects, .tools, .trash, .history, .settings: .purple
         }

@@ -5,6 +5,8 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Bateria**: capacidade em comparação com quando era nova, condição, ciclos, carga, tempo restante e os apps que mais gastam energia agora.
+- Histórico da bateria e do espaço livre: um registro por dia em que a Faxina está aberta, em `~/.faxina/monitor.jsonl`, só neste Mac e sem nomes de apps.
 - Tela **Ao vivo**: memória, pressão de memória, CPU e espaço livre agora, e os apps que mais usam memória, CPU e energia. Só lê enquanto a tela está à vista, e não grava nada. "Encerrar" pede ao app para fechar, depois de uma confirmação, sem forçar.
 - **Verificação inteligente**, no Início: procura projetos parados, lixo e caches, arquivos grandes, duplicados e mede as Lixeiras, uma busca por vez, e resume tudo numa tela. Só lê. O total soma apenas projetos e lixo; arquivos pessoais aparecem à parte, para rever. "Limpar" leva à confirmação de Lixo e caches.
 - Uma pasta escolhida para procurar arquivos grandes ou duplicados que não existe mais, como a de um disco desconectado, agora aparece como não verificada.

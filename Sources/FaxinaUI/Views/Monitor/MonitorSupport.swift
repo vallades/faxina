@@ -30,6 +30,14 @@ enum MonitorText {
             + "Os processos de outros usuários, e os que o macOS roda fora da sua conta, entram só nos totais."
     }
 
+    static func change(from earlier: (date: Date, free: Int64), to free: Int64) -> String {
+        let difference = free - earlier.free
+        let since = "desde \(DisplayText.day(earlier.date).prefix(5))"
+        // Less than this comes and goes by itself.
+        guard abs(difference) >= 1_000_000_000 else { return "Quase igual \(since)" }
+        return "\(DisplayText.size(abs(difference))) \(difference > 0 ? "a mais" : "a menos") \(since)"
+    }
+
     static func question(_ name: String) -> String { "Encerrar \(name)?" }
     static func consequence(_ request: MonitorModel.Request) -> String {
         (request.targets.count > 1 ? "Há \(request.targets.count) cópias abertas, e todas recebem o pedido. " : "") + consequence
