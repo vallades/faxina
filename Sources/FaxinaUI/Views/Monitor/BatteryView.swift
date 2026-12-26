@@ -32,6 +32,7 @@ struct BatteryView: View {
                     spenders
                     if !hasNoBattery { advice.frame(width: 320) }
                 }
+                Text(BatteryText.record).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
             }
             .padding(24)
         }
@@ -147,7 +148,7 @@ struct BatteryView: View {
             Text("Para durar mais").font(.system(size: 15, weight: .bold))
             if let app {
                 HStack(spacing: 10) {
-                    Text(verbatim: "\(monitor.name(app)) é o app aberto que mais gasta agora.")
+                    Text(verbatim: "Dos apps que dá para encerrar, \(monitor.name(app)) é o que mais gasta agora.")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     QuitButton(model: monitor, app: app, title: "Encerrar") { request = $0 }
                         .buttonStyle(CapsuleButtonStyle())
@@ -174,16 +175,21 @@ struct BatteryView: View {
 
 enum BatteryText {
     static let history =
-        "O gráfico aparece a partir do segundo dia. A Faxina guarda um registro por dia em que é aberta, só neste Mac."
+        "O gráfico aparece a partir do segundo dia."
+    static let record =
+        "Uma vez por dia em que está aberta, a Faxina guarda a capacidade, os ciclos e o espaço livre, só neste Mac."
     static let scope =
         "Parte do que os seus apps e programas gastam agora. Os processos de outros usuários, e os que o macOS roda fora da sua conta, ficam de fora."
 
     static func summary(_ health: BatteryHealth?) -> String {
-        switch health?.condition {
-        case .normal: "O macOS diz que a bateria está normal. O número compara com quando ela era nova."
-        case .service: "O macOS recomenda levar a bateria para manutenção. Ela segura menos carga do que quando era nova."
-        case nil: "Quanto a bateria segura hoje, em comparação com quando era nova."
-        }
+        let condition: String? =
+            switch health?.condition {
+            case .normal: "O macOS diz que a bateria está normal."
+            case .service: "O macOS recomenda levar a bateria para manutenção."
+            case nil: nil
+            }
+        let capacity = health?.capacity == nil ? nil : "O número é quanto ela segura hoje, em comparação com quando era nova."
+        return [condition, capacity].compactMap { $0 }.joined(separator: " ")
     }
 
     static func condition(_ condition: BatteryHealth.Condition?, hasRead: Bool) -> String {

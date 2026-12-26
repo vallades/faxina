@@ -161,8 +161,8 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **Um app soma os processos que estão dentro dele.** Um app aberto que mora dentro de outro conta à parte. Programas sem app são somados pelo nome.
 - **CPU e energia são a diferença entre duas leituras.** Um número de processo reaproveitado é reconhecido pela hora de início, e um processo antigo que só apareceu agora não conta o que fez antes.
 - **Energia** é a parte de cada app no que esses processos gastaram. Não é o índice do Monitor de Atividade, cuja fórmula não é pública. A coluna some onde o Mac não informa.
-- **Bateria:** a carga vem do IOKit. A capacidade, a condição e os ciclos vêm de `system_profiler SPPowerDataType -json`, que leva mais de um segundo, então só é chamado ao abrir a tela e uma vez por dia. A temperatura fica de fora: o macOS não a informa em todos os Macs.
-- **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina é aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
+- **Bateria:** a carga vem do IOKit. A capacidade, a condição e os ciclos vêm de `system_profiler SPPowerDataType -json`, que leva mais de um segundo, então só é chamado ao abrir a tela, no máximo uma vez a cada dez minutos, e para o registro do dia. A temperatura fica de fora: o macOS não a informa em todos os Macs.
+- **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina está aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
 - **O que o macOS não informa** aparece como não disponível, nunca como zero.
 - **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 

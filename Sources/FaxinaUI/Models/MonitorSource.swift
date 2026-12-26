@@ -71,3 +71,10 @@ public struct MonitorSource: Sendable {
             NSRunningApplication(processIdentifier: app.pid)?.terminate()
         })
 }
+
+/// For what waits on another program: the threads of `Task` are few, and shared with the rest.
+func waiting<Value: Sendable>(for work: @escaping @Sendable () -> Value) async -> Value {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async { continuation.resume(returning: work()) }
+    }
+}

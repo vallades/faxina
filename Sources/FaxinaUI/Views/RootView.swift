@@ -24,7 +24,13 @@ public struct RootView: View {
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
         .frame(minWidth: 940, minHeight: 640)
-        .task { await state.battery.noteToday() }
+        .task {
+            // Again now and then: the window may stay open for days.
+            while !Task.isCancelled {
+                await state.battery.noteToday()
+                try? await Task.sleep(for: .seconds(1800), tolerance: .seconds(300))
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {

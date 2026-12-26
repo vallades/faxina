@@ -17,6 +17,10 @@ public final class BatteryModel {
     /// The last day known to be in the history: the file is not read again every time.
     private var noted: Date?
     private var isNoting = false
+    /// Asked for the record of the day, without an answer.
+    private var refusals = 0
+    private var healthQuestion: Task<BatteryHealth?, Never>?
+    private var healthReadAt: ContinuousClock.Instant?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -25,7 +29,9 @@ public final class BatteryModel {
     /// Keeps the charge current until the task that called it is cancelled.
     func watch() async {
         await readCharge()
+        guard !Task.isCancelled else { return }
         await readHealth()
+        guard !Task.isCancelled else { return }
         await noteToday()
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(10))
@@ -40,10 +46,23 @@ public final class BatteryModel {
         hasReadCharge = true
     }
 
-    private func readHealth() async {
+    /// It changes over months and takes another program to know: one question at a time, and
+    /// none for a while after an answer. Without an answer, the last one is still good.
+    @discardableResult
+    private func readHealth() async -> BatteryHealth? {
+        if let healthReadAt, ContinuousClock.now - healthReadAt < .seconds(600) { return health }
+        if let healthQuestion { return await healthQuestion.value }
         let read = environment.monitor.health
-        health = await Task.detached { read() }.value
+        let question = Task { await waiting(for: read) }
+        healthQuestion = question
+        let found = await question.value
+        healthQuestion = nil
         hasReadHealth = true
+        if let found {
+            health = found
+            healthReadAt = .now
+        }
+        return found
     }
 
     func readDays() async {
@@ -64,10 +83,20 @@ public final class BatteryModel {
         defer { isNoting = false }
         let environment = environment
         do {
+            guard try await Task.detached(operation: { try !environment.monitorHistory.hasNoted(now) }).value else {
+                noted = now
+                return await readDays()
+            }
+            // A Mac without a battery still has a disk.
+            let hasBattery = await Task.detached { environment.monitor.charge() != nil }.value
+            let health = hasBattery ? await readHealth() : nil
+            if hasBattery, health == nil {
+                // The line of a day is written once. Better to ask again later than to lose the battery.
+                refusals += 1
+                guard refusals >= 3 else { return await readDays() }
+            }
+            refusals = 0
             try await Task.detached {
-                guard try !environment.monitorHistory.hasNoted(now) else { return }
-                // A Mac without a battery still has a disk.
-                let health = environment.monitor.charge() == nil ? nil : environment.monitor.health()
                 let space = environment.space()
                 guard health != nil || space != nil else { return }
                 try environment.monitorHistory.note(

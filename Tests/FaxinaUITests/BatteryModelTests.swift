@@ -39,6 +39,54 @@ import Testing
         #expect(Set(object.keys) == ["date", "capacity", "cycles", "free", "total"])
     }
 
+    /// The line of a day is written once: without the battery, it would be missing for good.
+    @Test func aFailedReadingIsTriedAgain() async throws {
+        let box = try Sandbox()
+        var environment = box.environment
+        let asked = Count()
+        environment.monitor.charge = { BatteryCharge(percent: 50, isCharging: false, isPluggedIn: true, minutesLeft: nil) }
+        environment.monitor.health = {
+            asked.add()
+            return asked.value == 1 ? nil : BatteryHealth(capacity: 84, cycles: 612, condition: .normal)
+        }
+        let model = BatteryModel(environment: environment)
+        await model.noteToday()
+        #expect(model.days.isEmpty)
+        await model.noteToday()
+        #expect(model.days.map(\.capacity) == [84])
+    }
+
+    /// When macOS never says, the disk is still worth a line.
+    @Test func afterSomeFailuresNotesOnlyTheDisk() async throws {
+        let box = try Sandbox()
+        var environment = box.environment
+        environment.monitor.charge = { BatteryCharge(percent: 50, isCharging: false, isPluggedIn: true, minutesLeft: nil) }
+        let model = BatteryModel(environment: environment)
+        for _ in 0..<3 { await model.noteToday() }
+        #expect(model.days.map(\.free) == [40_000_000])
+    }
+
+    @Test func shortLooksAskAboutTheBatteryOnce() async throws {
+        let box = try Sandbox()
+        var environment = box.environment
+        let asked = Count()
+        environment.monitor.charge = { BatteryCharge(percent: 50, isCharging: false, isPluggedIn: true, minutesLeft: nil) }
+        environment.monitor.health = {
+            asked.add()
+            Thread.sleep(forTimeInterval: 0.3)
+            return BatteryHealth(capacity: 84, cycles: 612, condition: .normal)
+        }
+        let model = BatteryModel(environment: environment)
+        for _ in 0..<4 {
+            let look = Task { await model.watch() }
+            try await Task.sleep(for: .milliseconds(40))
+            look.cancel()
+        }
+        await model.noteToday()
+        #expect(asked.value == 1)
+        #expect(model.health?.capacity == 84)
+    }
+
     @Test func aMacWithoutBatteryNotesTheDisk() async throws {
         let box = try Sandbox()
         var environment = box.environment
@@ -75,6 +123,13 @@ import Testing
         let model = BatteryModel(environment: environment)
         await model.noteToday()
         #expect(model.errorMessage != nil)
+    }
+
+    @Test func saysOnlyWhatIsKnown() {
+        let service = BatteryText.summary(BatteryHealth(capacity: nil, cycles: 1, condition: .service))
+        #expect(service == "O macOS recomenda levar a bateria para manutenção.")
+        #expect(BatteryText.summary(nil).isEmpty)
+        #expect(BatteryText.summary(BatteryHealth(capacity: 84, cycles: 1, condition: .normal)).contains("comparação"))
     }
 
     @Test func writesTimesInWords() {
