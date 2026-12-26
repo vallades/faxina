@@ -14,7 +14,7 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | 3 | Arquivos | grandes, duplicados, mapa do disco | G | 2 | falta conferir |
 | 4 | Limpeza e verificação inteligente | caches, logs, um botão que verifica tudo | M | 3 | |
 | 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | |
-| 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | |
+| 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | falta conferir |
 | 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | |
 | 8 | Arquivamento | mover mídia para HD externo | M | 2 | |
 | 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | |
@@ -94,11 +94,11 @@ Pode andar em paralelo com as etapas 3 e 4.
 
 ## 6. Proativo
 
-- [ ] Abrir com o Mac
+- [x] Abrir com o Mac
 - [x] Alertas com ação sugerida: disco, memória, bateria, Lixeira
-- [ ] Verificação agendada, que só lê
+- [x] Verificação agendada, que só lê
 - [x] Notificações e horário de silêncio
-- [ ] Ajustes completos
+- [x] Ajustes completos
 
 **Telas:** alertas, notificações, ajustes.
 

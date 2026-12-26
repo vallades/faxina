@@ -128,7 +128,8 @@ public final class SmartScanModel {
                 withoutFolder.insert(step)
                 return nil
             }
-            await cleanup.scan()
+            // Without a plan, `faxina apply` takes the last one: not one nobody asked for.
+            await cleanup.scan(keepsPlan: !isScheduled)
             return cleanup.phase == .idle ? cleanup.errorMessage : nil
         case .junk:
             await junk.scan()

@@ -25,6 +25,7 @@ public final class DiskModel {
     private let environment: AppEnvironment
     /// Changes whenever what is running stops mattering.
     private var generation = 0
+    private var spaceReadAt: Date?
     private var stop: (() -> Void)?
 
     init(environment: AppEnvironment) {
@@ -35,9 +36,22 @@ public final class DiskModel {
         if case .results(let usage, _, _) = phase { usage } else { nil }
     }
 
-    func noteRemoval() { isOutdated = true }
+    func noteRemoval() {
+        isOutdated = true
+        spaceReadAt = nil
+    }
+
+    /// For when nobody is looking: this question is most of what Faxina costs by then, and
+    /// a disk does not fill in a minute. The screens ask for themselves.
+    func refreshSpace(now: Date = Date()) async {
+        if space != nil, let spaceReadAt, (0..<Self.spaceInterval).contains(now.timeIntervalSince(spaceReadAt)) { return }
+        await readSpace()
+    }
+
+    private static let spaceInterval: TimeInterval = 5 * 60 - 30
 
     func readSpace() async {
+        spaceReadAt = Date()
         let read = environment.space
         let found = await Task.detached { read() }.value
         // Nothing to draw again when nothing changed.

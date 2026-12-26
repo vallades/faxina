@@ -46,8 +46,6 @@ O app grava `roots`, `fileRoots`, `protectedPaths` e `idleDays` em `~/.faxina/co
 
 `scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
 
-No app ainda entram os **Alertas** (limites, agenda e notificações).
-
 ## Segurança na hora de agir
 
 O plano é um arquivo que qualquer um pode editar, então o `apply` só o usa para **restringir**: age numa pasta quando o plano a lista **e** um scan feito na hora, com a configuração em uso, também a propõe. Item por item:
@@ -165,7 +163,7 @@ O `SmartScanModel` não tem motor próprio: pede às outras telas que procurem, 
 - **Histórico:** `~/.faxina/monitor.jsonl` ganha uma linha por dia em que a Faxina está aberta, com capacidade, ciclos e espaço livre e total. Nenhum nome de app entra. Tem as mesmas proteções do histórico de remoções: não segue links e só a própria pessoa lê.
 - **Rede, total:** soma dos contadores das interfaces `en*`, desde que o Mac ligou. O que passa por uma VPN ou máquina virtual sai por uma delas, e contaria duas vezes. Cada interface é perguntada à parte (`IFMIB_IFDATA`): na lista de todas (`NET_RT_IFLIST2`), o macOS corta o contador em 4 GB para programas que não são da Apple.
 - **Rede por app:** `/usr/bin/nettop`, sem shell, com argumentos fixos e tempo limite, uma pergunta de 5 segundos por vez e só com a Rede à vista, na tela ou no painel. A pergunta em andamento ao fechar termina sozinha, em até 5 segundos. Vai sempre com `-n`: sem isso, ele consultaria na internet o nome de cada servidor. Pede só o total de bytes por processo, sem conexões nem endereços, e deixa de fora o tráfego que não sai do Mac. A entrada dele fica aberta e sem nada: vazia, ele a releria sem parar e gastaria boa parte de um núcleo. Se o formato mudar, a tela diz que não está disponível.
-- **Barra de menus:** com tudo fechado, uma volta por minuto lê o espaço livre e a pressão da memória, para o ícone e para os alertas, e uma vez por dia faz o registro e mede a Lixeira. O painel segue a mesma regra das telas: cada aba lê só o que mostra, e só enquanto está aberta. A escolha de mostrar o ícone fica nas preferências do app, e não em `config.json`, porque a linha de comando não a usa. Sem o ícone e sem janela, a Faxina encerra, menos durante uma remoção.
+- **Barra de menus:** com tudo fechado, uma volta por minuto lê a pressão da memória e, a cada cinco minutos ou depois de uma remoção, o espaço livre, para o ícone e para os alertas. Uma vez por dia faz o registro e mede a Lixeira. O painel segue a mesma regra das telas: cada aba lê só o que mostra, e só enquanto está aberta. A escolha de mostrar o ícone fica nas preferências do app, e não em `config.json`, porque a linha de comando não a usa. Sem o ícone e sem janela, a Faxina encerra, menos durante uma remoção.
 - **O que o macOS não informa** aparece como não disponível, nunca como zero.
 - **Encerrar** é um pedido, como Command-Q, feito uma vez. Só existe para apps com janela, menos o Finder e a própria Faxina. Logo antes do pedido, confere se o processo ainda é o da pergunta, pelo número, pela hora de início e pelo caminho.
 
@@ -199,19 +197,35 @@ Metas: até 0,1% com tudo fechado e até 2% com uma tela aberta. Nos primeiros 2
 
 - **Sem repetição:** há no máximo um de cada tipo. Dispensado, continua registrado até o problema passar, e por isso não volta. A exceção é o disco, que volta se o espaço livre cair a menos da metade do que era ao dispensar.
 - **O que não se sabe não muda nada:** uma leitura que falta não cria nem encerra um alerta. Uma Lixeira lida em parte pode criar, mas não encerra. Mais de 3 minutos entre duas leituras da memória, como quando o Mac dorme, zeram a contagem.
-- **Quando lê:** uma vez por minuto, com a Faxina aberta. A Lixeira da pasta pessoal é medida ao abrir o app e uma vez por dia; com o alerta dela aberto, ou se não deu para medir, de hora em hora e ao entrar na tela. As dos discos externos ficam de fora, para não acordar um disco.
+- **Quando lê:** a memória, uma vez por minuto, e o disco, a cada cinco, com a Faxina aberta. A Lixeira da pasta pessoal é medida ao abrir o app e uma vez por dia; com o alerta dela aberto, ou se não deu para medir, de hora em hora e ao entrar na tela. As dos discos externos ficam de fora, para não acordar um disco.
 - **O que grava:** `~/.faxina/alerts.json`, com tipo, datas (inclusive a do último aviso) e o espaço livre ao dispensar. Nenhum nome. Se o arquivo não for o que a Faxina gravou, ou for um link, ela não o altera e segue só na memória.
 
 ### Avisos do macOS
 
 `Notifier` é a única parte que fala com o `UserNotifications`, e nos testes é trocada. A permissão só é pedida quando a pessoa liga os avisos.
 
-- **Só disco e memória.** Bateria e Lixeira esperam na tela. Cada alerta gera um aviso, e cada tipo, no máximo um a cada 24 horas, mesmo que passe e volte. O que surge ao mesmo tempo vira um aviso só, que leva à tela Alertas.
+- **Só disco, memória e a verificação agendada que achou o que limpar.** Bateria e Lixeira esperam na tela. Cada alerta gera um aviso, e cada tipo, no máximo um a cada 24 horas, mesmo que passe e volte. Se `alerts.json` não puder ser gravado, isso só vale até a Faxina ser reaberta. O que surge ao mesmo tempo vira um aviso só, que leva à tela Alertas.
 - **Silêncio** pela hora local, das 22h às 8h por padrão. O que surgir nesse período é avisado no fim, se ainda valer.
 - **O texto é fixo**, sem nomes nem medidas, porque pode aparecer na tela bloqueada.
-- **Clicar só abre a tela.** Não há botão no aviso. Dispensar o alerta, ou ele passar, retira o aviso da Central de Notificações.
-- **Com a janela em primeiro plano** o aviso não aparece, porque o alerta já está no menu lateral.
-- **Assinatura:** o macOS só aceita avisos de um `.app` assinado. A assinatura local muda a cada build, e ele pode pedir a permissão de novo. Um certificado em `FAXINA_SIGN_IDENTITY` evita isso.
+- **Clicar só abre a tela.** Não há botão no aviso. Dispensar o alerta, ou ele passar, retira o aviso da Central de Notificações. O mesmo acontece ao desligar os avisos.
+- **Com a janela em primeiro plano** o aviso vai só para a Central de Notificações, porque o alerta já está no menu lateral.
+- **Assinatura:** o macOS só aceita avisos de um `.app` assinado. A assinatura local muda a cada build, e ele pode esquecer a permissão: Ajustes mostra isso e pede de novo. Um certificado em `FAXINA_SIGN_IDENTITY` evita isso.
+
+### Verificação agendada
+
+É a verificação inteligente, começada pelo relógio. `ScanSchedule`, no motor, decide se está na hora; `ScheduleModel` confere uma vez por minuto se pode começar.
+
+- **Só lê, e não grava o plano.** Sem argumento, `faxina apply` usa o plano mais recente, que não pode ser um que ninguém pediu. O resultado fica na memória, na tela da Verificação inteligente, até o app ser encerrado.
+- **Só liga depois de uma verificação manual completa**, para os pedidos de permissão do macOS não surgirem com a pessoa longe.
+- **Não começa** durante uma remoção ou outra verificação, na primeira execução, fora da tomada (se for essa a escolha) ou com a Faxina em uso nos últimos 5 minutos. Nesses casos espera, e começa assim que puder.
+- **Uma vez só**, por mais horários que tenham passado com o Mac dormindo. A hora é anotada antes de começar: uma busca que falha não se repete a cada minuto.
+- **Telas com algo marcado ficam como estão**, como na verificação manual.
+- **Duplicados ficam de fora**, porque comparar arquivos exige ler o conteúdo deles.
+- **Guarda só** a escolha e quando rodou, nas preferências do app.
+
+### Abrir com o Mac
+
+`SMAppService` registra o app nos itens de início da pessoa, sem administrador. Ajustes mostra o que o macOS responde, e não o que foi pedido, e leva a Itens de Início quando ele recusa ou bloqueia. Aberta assim, a Faxina reconhece o evento de início de sessão e fica só na barra de menus.
 
 ## O que o macOS permite (sem administrador)
 

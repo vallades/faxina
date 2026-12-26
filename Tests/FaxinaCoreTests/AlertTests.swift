@@ -186,6 +186,21 @@ private struct Fake {
         mac.dismiss(.disk)
         #expect(mac.book == AlertBook())
     }
+
+    /// The alert waits some minutes to end. A notification must not.
+    @Test func pressureThatMayBeOverIsNotTold() {
+        var mac = Fake()
+        mac.pressure(.high, minutes: 7)
+        #expect(mac.book.visible == [.memory] && AlertRules.untold(mac.book, now: mac.now) == [.memory])
+        var other = mac
+        other.pressure(.normal, minutes: 1)
+        #expect(other.book.visible == [.memory] && AlertRules.untold(other.book, now: other.now).isEmpty)
+        // It slept: high right after waking up is not five minutes of it.
+        mac.see(AlertReadings(pressure: .high), after: 8 * 3600)
+        #expect(mac.book.visible == [.memory] && AlertRules.untold(mac.book, now: mac.now).isEmpty)
+        mac.pressure(.high, minutes: 5)
+        #expect(AlertRules.untold(mac.book, now: mac.now) == [.memory])
+    }
 }
 
 @Suite struct QuietHoursTests {
@@ -218,6 +233,63 @@ private struct Fake {
         there.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
         let noon = try date(12, 0, here)
         #expect(!QuietHours().contains(noon, calendar: here) && QuietHours().contains(noon, calendar: there))
+    }
+}
+
+@Suite struct ScanScheduleTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }()
+
+    private func date(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute)))
+    }
+
+    /// Mondays at 10, since Monday, March 2nd, at noon.
+    private func schedule() throws -> ScanSchedule {
+        var schedule = ScanSchedule()
+        schedule.isOn = true
+        schedule.since = try date(3, 2, 12)
+        return schedule
+    }
+
+    @Test func onceAWeekAtTheChosenTime() throws {
+        var schedule = try schedule()
+        #expect(!schedule.isDue(try date(3, 2, 12, 1), calendar: calendar))
+        #expect(!schedule.isDue(try date(3, 9, 9, 59), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 9, 10, 1), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 30, 23), calendar: calendar))
+        #expect(schedule.next(after: try date(3, 2, 12), calendar: calendar) == (try date(3, 9, 10)))
+        schedule.since = try date(3, 30, 23)
+        #expect(!schedule.isDue(try date(4, 1, 12), calendar: calendar))
+        schedule.isOn = false
+        #expect(!schedule.isDue(try date(5, 1, 12), calendar: calendar))
+        #expect(schedule.next(after: try date(5, 1, 12), calendar: calendar) == nil)
+    }
+
+    @Test func everyDay() throws {
+        var schedule = try schedule()
+        schedule.isDaily = true
+        #expect(!schedule.isDue(try date(3, 3, 9), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 3, 10, 1), calendar: calendar))
+    }
+
+    /// On March 8th, 2026, two o'clock does not exist in New York.
+    @Test func whenTheClocksChange() throws {
+        var schedule = try schedule()
+        schedule.isDaily = true
+        schedule.time = 2 * 60
+        schedule.since = try date(3, 7, 12)
+        #expect(!schedule.isDue(try date(3, 8, 1, 59), calendar: calendar))
+        #expect(schedule.isDue(try date(3, 8, 3, 1), calendar: calendar))
+    }
+
+    @Test func withoutAStartNothingIsOwed() {
+        var schedule = ScanSchedule()
+        schedule.isOn = true
+        #expect(!schedule.isDue(start, calendar: calendar))
     }
 }
 

@@ -200,4 +200,37 @@ import Testing
         #expect(Treemap.layout([1, 2], in: .zero) == [.zero, .zero])
         #expect(Treemap.layout([], in: CGRect(x: 0, y: 0, width: 10, height: 10)).isEmpty)
     }
+
+    @Test func withNobodyLookingTheSpaceIsReadNowAndThen() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let count = Count()
+        var environment = box.environment
+        environment.space = {
+            count.add()
+            return DiskSpace(total: 100, free: 50)
+        }
+        let model = DiskModel(environment: environment)
+        await model.refreshSpace()
+        await model.refreshSpace(now: Date() + 120)
+        #expect(count.value == 1)
+        await model.refreshSpace(now: Date() + 300)
+        #expect(count.value == 2)
+        // A clock that went back, and something removed.
+        await model.refreshSpace(now: Date() - 3600)
+        #expect(count.value == 3)
+        model.noteRemoval()
+        await model.refreshSpace()
+        #expect(count.value == 4)
+        // A screen always asks.
+        await model.readSpace()
+        #expect(count.value == 5)
+    }
+
+    private final class Count: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value = 0
+        var value: Int { lock.withLock { _value } }
+        func add() { lock.withLock { _value += 1 } }
+    }
 }

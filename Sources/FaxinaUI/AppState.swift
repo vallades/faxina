@@ -96,7 +96,7 @@ public final class AppState {
             }
         }
         schedule.isBlocked = { [weak self] in self.map { $0.isActing || $0.showingOnboarding } ?? true }
-        schedule.onSeen = { [weak self] in self?.notices.withdrawScan() }
+        schedule.onSeen = { [weak self] in self?.notices.withdrawOld() }
         notices.finishedScan = { [weak self] in
             // With nothing to clean, there is nothing to interrupt anyone for.
             guard let self, smart.total > 0 else { return nil }
@@ -112,11 +112,14 @@ public final class AppState {
 
 extension AppState {
     /// From here on something runs once a minute, with or without a window.
-    public func start() { rounds.start() }
+    public func start() {
+        notices.withdrawOld()
+        rounds.start()
+    }
 
     /// The free space, the record of the day and the alerts.
     func goAround() async {
-        await disk.readSpace()
+        await disk.refreshSpace()
         // Before the record of the day, which may wait on another program.
         await checkAlerts()
         await notices.tell()
@@ -127,6 +130,7 @@ extension AppState {
 
     /// From a click on a notification.
     public func open(notice id: String) {
+        showingOnboarding = false
         section = NoticesModel.screen(for: id)
         if section == .settings { settingsTab = .alerts }
     }

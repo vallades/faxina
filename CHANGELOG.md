@@ -5,6 +5,9 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ## [Não lançado]
 
 ### Adicionado
+- **Verificação agendada**, desligada até você ligar: faz a verificação inteligente uma vez por semana ou por dia, na hora escolhida. Só lê. Por padrão, só na tomada; se o Mac estava dormindo, verifica uma vez ao voltar. Não mexe em telas com algo marcado e deixa os duplicados de fora. O que ela achar aparece em Alertas.
+- **Abrir com o Mac**, desligado por padrão: a Faxina abre só na barra de menus, sem janela.
+- Ajustes em seções: Geral, Alertas, Agenda e Pastas.
 - **Avisos do macOS** para disco quase cheio e memória sob pressão, desligados até você ligar em Ajustes. No máximo um por dia de cada, com horário de silêncio (das 22h às 8h, ajustável). O texto não cita apps, arquivos nem pastas, e o clique abre a tela certa.
 - Tela **Alertas**: avisa quando o disco está quase cheio, a memória fica sob pressão, a bateria perde capacidade ou a Lixeira cresce demais, e leva à tela onde dá para resolver. Só lê. Cada alerta aparece uma vez, até passar ou você dispensar, com contador no menu lateral e no painel da barra. Os limites ficam em Ajustes.
 - **Barra de menus**: o espaço livre sempre à vista e um painel com as abas Visão geral, Memória, Energia e Rede. Com o ícone ligado, fechar a janela não encerra a Faxina: ela sai do Dock e fica só na barra. Desligue em Ajustes, se preferir.
