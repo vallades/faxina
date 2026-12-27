@@ -17,6 +17,12 @@ struct EntryAttributes {
     /// Another volume is, or would be, mounted on this folder.
     var isMountPoint = false
 
+    /// Some of its blocks are also of another file. The clone id tells nothing: every file has
+    /// one. Nor does the private size alone: it leaves out what was not written to the disk yet.
+    var sharesBlocks: Bool {
+        extendedFlags & UInt64(EF_MAY_SHARE_BLOCKS) != 0 && privateSize < allocated
+    }
+
     var isDirectory: Bool { type == VDIR.rawValue }
 }
 
