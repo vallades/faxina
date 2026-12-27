@@ -10,9 +10,9 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Mudanças](CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Em teste.** As telas do [roadmap](ROADMAP.md) já funcionam, mas ainda estão sendo conferidas em uso real, e não há instalador: compile a partir do código. **Nada é removido sem a sua confirmação.** As imagens desta página são do **protótipo de design**, com dados inventados: o app segue o mesmo desenho, com diferenças.
+> **Em teste.** As telas do [roadmap](ROADMAP.md) já funcionam, mas ainda estão sendo conferidas em uso real, e não há instalador: compile a partir do código. **Nada é removido sem a sua confirmação.** As imagens desta página são telas do app com dados inventados.
 
-![Início: uso do disco por categoria e verificação inteligente](docs/imagens/inicio.webp)
+![Início: uso do disco por categoria e verificação inteligente](docs/imagens/app/inicio.webp)
 
 ## O que funciona hoje
 
@@ -39,18 +39,20 @@ Limpeza e cuidado do Mac, de código aberto. Encontra o que ocupa espaço, mostr
 
 A ordem de construção está no [roadmap](ROADMAP.md).
 
-## O protótipo
+## As telas
 
 | | |
 |---|---|
-| ![Resultado da verificação](docs/imagens/resultado.webp) | ![Monitor ao vivo](docs/imagens/ao-vivo.webp) |
-| Resultado da verificação | Monitor ao vivo |
-| ![Arquivos grandes](docs/imagens/arquivos-grandes.webp) | ![Duplicados](docs/imagens/duplicados.webp) |
+| ![Resultado da verificação, com o que dá para recuperar e o que é para rever](docs/imagens/app/resultado.webp) | ![Projetos parados, com as pastas que podem ser recriadas](docs/imagens/app/projetos-parados.webp) |
+| Resultado da verificação | Projetos parados |
+| ![Arquivos grandes, com filtros por tipo, tamanho e data](docs/imagens/app/arquivos-grandes.webp) | ![Duplicados: qual cópia fica e quais vão para a Lixeira](docs/imagens/app/duplicados.webp) |
 | Arquivos grandes | Duplicados |
-| ![Alertas](docs/imagens/alertas.webp) | ![Painel na barra de menus](docs/imagens/barra-de-menu.webp) |
-| Alertas | Barra de menus |
+| ![Monitor ao vivo: memória, CPU, disco e quem mais consome](docs/imagens/app/ao-vivo.webp) | ![Alertas, cada um com uma sugestão](docs/imagens/app/alertas.webp) |
+| Monitor ao vivo | Alertas |
 
-[Ver todas as telas](docs/telas.md)
+<img src="docs/imagens/app/barra-de-menu.webp" width="372" alt="Painel da barra de menus: espaço livre, memória, CPU, bateria e rede">
+
+O desenho que serviu de referência está em [telas do protótipo](docs/telas.md).
 
 ## Instalar e usar
 

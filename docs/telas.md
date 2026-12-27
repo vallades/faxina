@@ -1,6 +1,6 @@
 # Telas do protótipo
 
-Desenho de referência do app. **Ainda não é o app funcionando:** nomes, tamanhos e gráficos são inventados. A [etapa do roadmap](../ROADMAP.md) indica quando cada tela deve ser construída.
+Desenho de referência do app. **Não é o app:** as telas de verdade estão no [README](../README.md#as-telas), com diferenças. Nomes, tamanhos e gráficos são inventados. A [etapa do roadmap](../ROADMAP.md) indica quando cada tela deve ser construída.
 
 ## Primeira execução (etapa 2)
 ![Escolha das pastas para analisar e das protegidas](imagens/primeira-execucao.webp)

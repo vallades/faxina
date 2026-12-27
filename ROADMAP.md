@@ -16,8 +16,8 @@ Quer pegar um item? Abra uma issue antes, para não haver trabalho repetido. Vej
 | 5 | Monitor | barra de menus, memória, bateria, rede | M | 2 | falta conferir |
 | 6 | Proativo | alertas e verificação agendada | M | 4 e 5 | falta conferir |
 | 7 | Aplicativos | atualizar, desinstalar, itens de início | M | 2 | falta conferir |
-| 8 | Arquivamento | mover arquivos e pastas para um HD externo | M | 2 | |
-| 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | |
+| 8 | Arquivamento | mover arquivos e pastas para um HD externo | M | 2 | falta conferir |
+| 9 | Assistentes (opcional) | servidor MCP somente leitura | P | 4 | falta conferir |
 
 "Falta conferir" quer dizer que o código está pronto e testado, e falta o uso real pedido no "pronto quando".
 
@@ -131,6 +131,8 @@ Pode andar em paralelo com as etapas 3 e 4.
 
 - [x] Servidor MCP que só lê e monta planos; aplicar continua sendo uma ação da pessoa
 - [x] No app: rever o plano que um assistente montou e ligar o acesso em Ajustes
+
+**Pronto quando:** um plano montado por um assistente é conferido e aplicado no app, e o assistente não tem como remover nada sozinho.
 
 ## Fora do escopo
 
