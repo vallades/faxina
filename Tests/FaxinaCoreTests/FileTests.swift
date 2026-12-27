@@ -129,6 +129,18 @@ import Testing
         #expect(shares["alone.mov"] == false)
     }
 
+    /// Every file has a clone id, and what was not written to the disk yet is not private.
+    @Test func aFileStillBeingWrittenSharesNothing() {
+        var entry = EntryAttributes()
+        (entry.cloneID, entry.allocated, entry.privateSize) = (5, 30_000, 20_000)
+        #expect(!entry.sharesBlocks)
+        entry.extendedFlags = UInt64(EF_MAY_SHARE_BLOCKS)
+        #expect(entry.sharesBlocks)
+        // The other copy is gone.
+        entry.privateSize = 30_000
+        #expect(!entry.sharesBlocks)
+    }
+
     @Test func anUnreadableFolderIsReported() async throws {
         let box = try FileSandbox()
         defer { box.remove() }

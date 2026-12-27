@@ -224,7 +224,7 @@ public struct FileScanner: Sendable {
             path: path, size: entry.allocated, length: info.st_size, modified: Self.date(info.st_mtimespec),
             lastUsed: lastUsed, kind: FileKind.of(path),
             device: UInt64(truncatingIfNeeded: info.st_dev), inode: UInt64(info.st_ino),
-            sharesSpace: info.st_nlink > 1 || (entry.cloneID != 0 && entry.privateSize < entry.allocated),
+            sharesSpace: info.st_nlink > 1 || entry.sharesBlocks,
             cloneID: entry.extendedFlags & UInt64(EF_SHARES_ALL_BLOCKS) != 0 ? entry.cloneID : 0)
     }
 

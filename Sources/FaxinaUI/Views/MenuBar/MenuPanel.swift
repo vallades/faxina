@@ -49,6 +49,8 @@ public struct MenuPanel: View {
             } else {
                 Picker("Mostrar", selection: $tab) { ForEach(Tab.allCases) { Text($0.rawValue).tag($0) } }
                     .pickerStyle(.segmented)
+                    // The usual size does not fit in the margins.
+                    .controlSize(.small)
                     .labelsHidden()
                 content
                     .frame(maxWidth: .infinity, minHeight: 268, maxHeight: .infinity, alignment: .top)
