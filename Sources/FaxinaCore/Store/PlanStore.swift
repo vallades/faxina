@@ -111,7 +111,7 @@ public struct PlanStore: Sendable {
     }
 
     /// The form of `DependencyScanner.planID`.
-    private static func isScanID(_ id: String) -> Bool {
+    static func isScanID(_ id: String) -> Bool {
         let parts = id.utf8.split(separator: UInt8(ascii: "-"), omittingEmptySubsequences: false)
         let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
         return parts.map(\.count) == [8, 6, 4] && parts.prefix(2).allSatisfy { $0.allSatisfy(digits.contains) }
