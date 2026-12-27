@@ -45,7 +45,7 @@ O app **não tem caminho próprio de remoção**: na limpeza de projetos, entreg
 
 O app grava `roots`, `fileRoots`, `protectedPaths` e `idleDays` em `~/.faxina/config.json`: troca só o que mudou, guarda uma cópia anterior em `config.json.bak`, não sobrescreve arquivo quebrado, link ou alteração feita por fora, e tirar uma pasta protegida pede confirmação.
 
-**Planos antigos.** Cada varredura salva um plano em `~/.faxina/plans`. Depois de salvar, o app e o `faxina scan` removem os que têm mais de 30 dias, e sempre deixam os 20 mais novos. É a única remoção que a Faxina faz sem perguntar, e só alcança o que ela mesma gravou ali: arquivo comum, sem link, com o nome exato que ela dá a um plano, e com mais de 30 dias tanto no nome quanto nas datas do disco. O servidor para assistentes não remove nenhum.
+**Planos antigos.** Cada varredura salva um plano em `~/.faxina/plans`. Depois de salvar, o app e o `faxina scan` removem os que têm mais de 30 dias, e sempre deixam os 20 mais novos. É a única remoção que a Faxina faz sem perguntar. Só alcança, nessa pasta, arquivo comum da própria pessoa, sem link, com um nome no formato que a Faxina dá aos planos e com mais de 30 dias tanto no nome quanto nas datas do disco. O plano sugerido por um assistente fica até ser revisto ou dispensado. Se a pasta `.faxina` ou `plans` for um link, nada é removido. O servidor para assistentes não remove nenhum.
 
 `scripts/build-app.sh` monta `dist/Faxina.app` para Apple Silicon e Intel e assina localmente, sem notarização. Com a assinatura ad hoc, o macOS pode pedir de novo as permissões de pasta a cada build.
 

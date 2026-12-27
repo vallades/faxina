@@ -29,6 +29,8 @@ public enum PlanStoreError: Error, Equatable, Sendable, LocalizedError {
 
 public struct PlanStore: Sendable {
     public let directory: URL
+    /// Tells which plans are old.
+    var now: @Sendable () -> Date = { Date() }
 
     /// Defaults to `~/.faxina/plans`.
     public init(directory: URL? = nil) {

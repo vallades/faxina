@@ -42,7 +42,7 @@ Mais detalhes em [docs/arquitetura.md](docs/arquitetura.md).
 ## Regras que não se negociam
 
 1. Scan só lê.
-2. Nada é apagado sem confirmação explícita.
+2. Nada é apagado sem confirmação explícita. A única exceção são os [planos antigos](docs/arquitetura.md) que a própria Faxina gravou em `~/.faxina/plans`.
 3. Na dúvida (Git não responde, caminho estranho, permissão negada), a pasta fica de fora.
 4. Links simbólicos não são seguidos.
 5. Mudança em proteção ou em ação sobre o disco vem com teste.

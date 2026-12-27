@@ -89,7 +89,7 @@ public final class CleanupModel {
             // As the command line does, so that `faxina show` can read it.
             do {
                 try environment.plans.save(plan)
-                environment.plans.removeOld()
+                environment.plans.removeOld(waiting: environment.suggestions)
             } catch {
                 errorMessage = message(for: error)
             }
