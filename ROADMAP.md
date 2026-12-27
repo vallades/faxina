@@ -43,6 +43,7 @@ Tamanho é relativo entre as etapas: P pequeno, M médio, G grande.
 - [x] Histórico do que foi removido (`faxina log`)
 - [x] Testes com links simbólicos, mudança no meio, repositório com alterações e disco montado dentro da pasta
 - [x] Raiz padrão neutra, ou escolha guiada no primeiro uso
+- [x] Planos com mais de 30 dias saem sozinhos, menos os 20 mais novos
 
 **Pronto quando:** os testes passam e uma limpeza real pequena foi conferida à mão.
 

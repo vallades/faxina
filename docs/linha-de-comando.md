@@ -1,6 +1,6 @@
 # Linha de comando
 
-`scan`, `show` e `config` não apagam, movem nem alteram nada nas pastas varridas; a única escrita do `scan` é o plano, em `~/.faxina/plans`. As ações que aparecem no plano (`apagar`, `lixeira`) são propostas. Só o `apply` mexe no disco, com confirmação.
+`scan`, `show` e `config` não apagam, movem nem alteram nada nas pastas varridas; a única escrita do `scan` é o plano, em `~/.faxina/plans`. Ali ele também remove os planos com mais de 30 dias, menos os 20 mais novos. As ações que aparecem no plano (`apagar`, `lixeira`) são propostas. Só o `apply` mexe no disco, com confirmação.
 
 Se for copiar o executável para outro lugar, leve junto a pasta `Faxina_FaxinaCore.bundle`, que fica ao lado dele e guarda as regras padrão. Durante o desenvolvimento, `swift run faxina scan` também funciona.
 

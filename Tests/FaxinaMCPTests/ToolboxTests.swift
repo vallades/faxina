@@ -475,7 +475,7 @@ private final class Once: @unchecked Sendable {
             "Applier", "Remover", "Trasher", "Uninstaller", "Cleaner", "Archiver", "Archive", "LaunchControl",
             "LaunchItem", "HistoryStore", "ToolRunner", "ProcessRunner", "Process(", "removeItem", "trashItem",
             "moveItem", "unlink", "rmdir", "rename(", "setEnabled", "saveUserSettings", "createUserConfig", "URLSession",
-            "URLRequest", "Network", "socket(", "connect(", "Data(contentsOf", "String(contentsOf", "NSWorkspace", "dlsym", "system(", "posix_spawn",
+            "URLRequest", "Network", "socket(", "connect(", "Data(contentsOf", "String(contentsOf", "NSWorkspace", "dlsym", "system(", "removeOld", "posix_spawn",
         ]
         for file in files {
             let code = try String(contentsOf: file, encoding: .utf8)

@@ -410,11 +410,16 @@ extension DependencyScanner {
 
     /// `yyyyMMdd-HHmmss-xxxx`, local time.
     public static func planID(at date: Date) -> String {
+        let suffix = String(format: "%04x", UInt16.random(in: .min ... .max))
+        return "\(planClock().string(from: date))-\(suffix)"
+    }
+
+    /// How the names of the plans tell the time.
+    static func planClock() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let suffix = String(format: "%04x", UInt16.random(in: .min ... .max))
-        return "\(formatter.string(from: date))-\(suffix)"
+        return formatter
     }
 }

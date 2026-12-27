@@ -57,7 +57,9 @@ struct ScanCommand: AsyncParsableCommand {
         }
         progress.finish()
 
-        let url = try PlanStore().save(plan)
+        let store = PlanStore()
+        let url = try store.save(plan)
+        store.removeOld(waiting: SuggestionStore())
         print(Report.summary(of: plan, savedAt: url))
     }
 

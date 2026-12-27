@@ -48,6 +48,7 @@ Segue o formato do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - Licença MIT, documentação, protótipo das telas, CI e modelos de contribuição.
 
 ### Alterado
+- Os planos com mais de 30 dias saem sozinhos de `~/.faxina/plans` depois de uma varredura. Os 20 mais novos sempre ficam.
 - O app traz a linha de comando dentro dele, em `Faxina.app/Contents/Helpers/faxina`.
 - **Desinstalar** e **Atualizações** dizem quando faltam apps porque a pasta Aplicativos está protegida nos Ajustes.
 - O total de arquivos grandes conta uma vez só o espaço que as cópias dividem.

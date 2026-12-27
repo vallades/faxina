@@ -6,7 +6,7 @@ A Faxina lida com arquivos das pessoas. Qualquer coisa que possa apagar, mover o
 
 - agir fora das pastas permitidas ou dentro de uma pasta protegida;
 - seguir um link simbólico para fora do lugar;
-- apagar sem confirmação, ou apagar de vez o que deveria ir para a Lixeira;
+- apagar sem confirmação (fora os planos antigos da própria Faxina, em `~/.faxina/plans`), ou apagar de vez o que deveria ir para a Lixeira;
 - executar comando a partir de nome de arquivo, plano ou configuração;
 - enviar dados do usuário para fora do Mac.
 
